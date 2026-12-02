@@ -1,5 +1,5 @@
 import { appState } from './state.js';
-import { formatCurrency, formatTimeSlots, showDetailsModal, computeMonthToDateMetrics } from './utils.js';
+import { formatCurrency, formatTimeSlots, showDetailsModal, computeMonthToDateMetrics, showToast } from './utils.js';
 
 // --- Auth DOM Στοιχεία ---
 export const installAppBtn = document.getElementById('installAppBtn');
@@ -122,6 +122,24 @@ export const modalCashierName = document.getElementById('modalCashierName');
 export const modalShiftsList = document.getElementById('modalShiftsList');
 export const modalShiftsSection = document.getElementById('modalShiftsSection');
 export const modalRevenueSection = document.getElementById('modalRevenueSection');
+export const modalAddStaffContainer = document.getElementById('modalAddStaffContainer');
+export const toggleModalAddStaffBtn = document.getElementById('toggleModalAddStaffBtn');
+export const modalAddStaffPanel = document.getElementById('modalAddStaffPanel');
+export const modalAddStaffModeExistingBtn = document.getElementById('modalAddStaffModeExistingBtn');
+export const modalAddStaffModeExtraBtn = document.getElementById('modalAddStaffModeExtraBtn');
+export const closeModalAddStaffPanelBtn = document.getElementById('closeModalAddStaffPanelBtn');
+export const modalAddExistingStaffArea = document.getElementById('modalAddExistingStaffArea');
+export const modalAddExistingStaffSelect = document.getElementById('modalAddExistingStaffSelect');
+export const modalAddExistingStaffEmptyMsg = document.getElementById('modalAddExistingStaffEmptyMsg');
+export const modalAddExtraStaffArea = document.getElementById('modalAddExtraStaffArea');
+export const modalAddExtraStaffName = document.getElementById('modalAddExtraStaffName');
+export const modalAddExtraStaffRate = document.getElementById('modalAddExtraStaffRate');
+export const modalAddStaffHours = document.getElementById('modalAddStaffHours');
+export const modalAddStaffShift = document.getElementById('modalAddStaffShift');
+export const modalAddStaffPaidFromDrawer = document.getElementById('modalAddStaffPaidFromDrawer');
+export const modalAddStaffCostPreview = document.getElementById('modalAddStaffCostPreview');
+export const cancelModalAddStaffBtn = document.getElementById('cancelModalAddStaffBtn');
+export const confirmModalAddStaffBtn = document.getElementById('confirmModalAddStaffBtn');
 
 export const foodCostChartCanvas = document.getElementById('foodCostChart');
 
@@ -1185,6 +1203,521 @@ export const renderMonthlyChart = (records, wageMap) => {
     });
 };
 
+// --- Προσθετική Λογική: Προσθήκη Εργαζόμενου (Εκτός Προγράμματος / Έκτακτου) στο Modal Κλεισίματος ---
+const escapeModalHtml = (str) => {
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+};
+
+const modalAddStaffState = {
+    initialized: false,
+    mode: 'existing', // 'existing' | 'extra'
+    alreadyWorkedEmpNames: []
+};
+
+const recalculateModalShiftsTotal = () => {
+    if (!modalShiftsList) return;
+    let currentTotal = 0;
+    modalShiftsList.querySelectorAll('li[data-emp-name]').forEach(li => {
+        const activeCb = li.querySelector('.modal-emp-active');
+        let cost = 0;
+        if (activeCb && activeCb.checked) {
+            const rate = parseFloat(li.dataset.empRate) || 0;
+            const hours = parseFloat(li.querySelector('.modal-emp-hours')?.value) || 0;
+            cost = rate * hours;
+        }
+        const costEl = li.querySelector('.emp-total-cost');
+        if (costEl) costEl.textContent = formatCurrency(cost);
+        currentTotal += cost;
+    });
+    const totalSpan = modalShiftsList.querySelector('.modal-staff-total-val');
+    if (totalSpan) totalSpan.textContent = formatCurrency(currentTotal);
+
+    updateModalDrawerStatus();
+};
+
+const getCurrentModalStaffNamesSet = () => {
+    const names = new Set();
+    if (!modalShiftsList) return names;
+    modalShiftsList.querySelectorAll('li[data-emp-name]').forEach(li => {
+        const n = (li.dataset.empName || '').trim().toLowerCase();
+        if (n) names.add(n);
+    });
+    return names;
+};
+
+const populateModalUnscheduledStaffDropdown = () => {
+    if (!modalAddExistingStaffSelect) return 0;
+    const allEmployees = readAdminEmployeesFromDom();
+    const presentNames = getCurrentModalStaffNamesSet();
+    const available = allEmployees.filter(emp => !presentNames.has((emp.name || '').trim().toLowerCase()));
+
+    modalAddExistingStaffSelect.innerHTML = '';
+    if (available.length === 0) {
+        modalAddExistingStaffSelect.classList.add('hidden');
+        if (modalAddExistingStaffEmptyMsg) modalAddExistingStaffEmptyMsg.classList.remove('hidden');
+        return 0;
+    }
+
+    modalAddExistingStaffSelect.classList.remove('hidden');
+    if (modalAddExistingStaffEmptyMsg) modalAddExistingStaffEmptyMsg.classList.add('hidden');
+
+    available.forEach(emp => {
+        const opt = document.createElement('option');
+        opt.value = emp.name;
+        opt.dataset.rate = String(parseFloat(emp.hourly_rate) || 0);
+        opt.textContent = emp.name;
+        modalAddExistingStaffSelect.appendChild(opt);
+    });
+    return available.length;
+};
+
+const updateModalAddStaffPreview = () => {
+    if (!modalAddStaffCostPreview) return;
+    const hours = parseFloat((modalAddStaffHours?.value || '').replace(',', '.')) || 0;
+    const isAdmin = localStorage.getItem('isAdmin') === 'true';
+
+    if (modalAddStaffState.mode === 'existing') {
+        const selectedOpt = modalAddExistingStaffSelect?.selectedOptions?.[0];
+        if (!selectedOpt || modalAddExistingStaffSelect.classList.contains('hidden')) {
+            modalAddStaffCostPreview.textContent = 'Κόστος: —';
+            return;
+        }
+        const rate = parseFloat(selectedOpt.dataset.rate) || 0;
+        if (isAdmin) {
+            modalAddStaffCostPreview.textContent = `Κόστος: ${formatCurrency(rate * hours)} (${formatCurrency(rate)}/ώ)`;
+        } else {
+            modalAddStaffCostPreview.textContent = `Αυτόματος υπολογισμός (${hours} ώρ.)`;
+        }
+    } else {
+        const rate = parseFloat((modalAddExtraStaffRate?.value || '').replace(',', '.')) || 0;
+        modalAddStaffCostPreview.textContent = `Κόστος: ${formatCurrency(rate * hours)}`;
+    }
+};
+
+const setModalAddStaffMode = (mode) => {
+    const isExtra = mode === 'extra';
+    modalAddStaffState.mode = isExtra ? 'extra' : 'existing';
+
+    if (modalAddExistingStaffArea) modalAddExistingStaffArea.classList.toggle('hidden', isExtra);
+    if (modalAddExtraStaffArea) modalAddExtraStaffArea.classList.toggle('hidden', !isExtra);
+
+    const activeCls = 'px-2.5 py-1 rounded-md text-xs font-semibold bg-white text-slate-900 shadow-sm transition-all';
+    const inactiveCls = 'px-2.5 py-1 rounded-md text-xs font-semibold text-slate-600 hover:text-slate-900 transition-all';
+    if (modalAddStaffModeExistingBtn) modalAddStaffModeExistingBtn.className = isExtra ? inactiveCls : activeCls;
+    if (modalAddStaffModeExtraBtn) modalAddStaffModeExtraBtn.className = isExtra ? activeCls : inactiveCls;
+
+    updateModalAddStaffPreview();
+};
+
+const ensureModalStaffTotalRow = () => {
+    if (!modalShiftsList) return null;
+    const existingTotalSpan = modalShiftsList.querySelector('.modal-staff-total-val');
+    if (existingTotalSpan) {
+        return existingTotalSpan.closest('li');
+    }
+    const totalLi = document.createElement('li');
+    totalLi.className = 'flex justify-between items-center py-2.5 px-3 font-bold text-slate-800 mt-1 bg-blue-50/60 rounded-xl border border-blue-100 tabular-nums modal-staff-total-row';
+    totalLi.innerHTML = `<span class="text-xs uppercase tracking-wider text-slate-600">Σύνολο Κόστους Προσωπικού:</span><span class="modal-staff-total-val text-primary text-base">0,00 €</span>`;
+    modalShiftsList.appendChild(totalLi);
+    return totalLi;
+};
+
+const appendAdhocModalStaffRow = ({ name, rate, hours, shift, paidFromDrawer, isExtra }) => {
+    if (!modalShiftsList) return;
+
+    // Αφαίρεση τυχόν κενού placeholder («Κανένας εργαζόμενος.»)
+    Array.from(modalShiftsList.children).forEach(child => {
+        if (!child.dataset.empName && !child.querySelector('.modal-staff-total-val') && !child.querySelector('ul')) {
+            if (child.classList.contains('modal-empty-shifts-msg') || child.textContent.trim() === 'Κανένας εργαζόμενος.') {
+                child.remove();
+            }
+        }
+    });
+
+    const totalLi = ensureModalStaffTotalRow();
+    const safeNameHtml = escapeModalHtml(name);
+    const hasAlreadyWorked = modalAddStaffState.alreadyWorkedEmpNames.includes(name);
+    const isAdmin = localStorage.getItem('isAdmin') === 'true';
+    const wage = rate * hours;
+
+    const adhocBadge = isExtra
+        ? '<span class="text-[10px] bg-violet-50 text-violet-700 border border-violet-200 px-1.5 py-0.5 rounded-md ml-1.5 font-semibold" title="Έκτακτος εργαζόμενος (μόνο για αυτό το ταμείο)">Έκτακτος</span>'
+        : '<span class="text-[10px] bg-sky-50 text-sky-700 border border-sky-200 px-1.5 py-0.5 rounded-md ml-1.5 font-semibold" title="Εκτός σημερινού προγράμματος (δεν αλλάζει το σταθερό πρόγραμμα)">Εκτός προγρ.</span>';
+
+    const alreadyBadge = hasAlreadyWorked
+        ? '<span class="text-[10px] bg-amber-100 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded-md ml-1.5 font-semibold" title="Έχει ήδη χρεωθεί σε προηγούμενο ταμείο της μέρας">Έχει χρεωθεί</span>'
+        : '';
+
+    const rateDisplaySpan = isExtra
+        ? ''
+        : `<span class="admin-only ${isAdmin ? '' : 'hidden'} text-xs font-normal text-slate-500 mx-1 tabular-nums">(${formatCurrency(rate)}/ώ)</span>`;
+
+    const extraRateInputHtml = isExtra
+        ? `<div class="flex items-center gap-1" title="Ωρομίσθιο έκτακτου (€ / ώρα)">
+               <input type="number" inputmode="decimal" class="modal-emp-extra-rate w-20 px-2 py-1.5 text-base sm:text-sm bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none tabular-nums" value="${rate}" min="0" step="0.01" placeholder="€/ώ">
+               <span class="text-[11px] text-slate-400 font-medium">€/ώ</span>
+           </div>`
+        : '';
+
+    const li = document.createElement('li');
+    li.className = 'flex flex-col gap-2.5 rounded-xl border border-blue-200/80 p-3 bg-blue-50/25 transition-opacity';
+    li.dataset.empName = name;
+    li.dataset.empRate = String(rate);
+    li.dataset.scheduledHours = String(hours > 0 ? hours : 8);
+    li.dataset.timeFrom = '';
+    li.dataset.timeTo = '';
+    li.dataset.timeFrom2 = '';
+    li.dataset.timeTo2 = '';
+    li.dataset.addedAdhoc = 'true';
+    li.dataset.isExtraStaff = isExtra ? 'true' : 'false';
+
+    li.innerHTML = `
+        <div class="flex justify-between items-center gap-2">
+            <label class="flex items-center gap-2.5 cursor-pointer flex-grow min-w-0">
+                <input type="checkbox" class="modal-emp-active w-5 h-5 text-primary rounded border-slate-300 focus:ring-primary flex-shrink-0" checked>
+                <span class="font-semibold text-slate-800 flex items-center flex-wrap gap-y-1 min-w-0">${safeNameHtml} ${rateDisplaySpan}${adhocBadge}${alreadyBadge}</span>
+            </label>
+            <div class="flex items-center gap-1.5 flex-shrink-0">
+                <span class="font-bold emp-total-cost text-slate-900 whitespace-nowrap tabular-nums text-base">${formatCurrency(wage)}</span>
+                <button type="button" class="modal-emp-remove-adhoc w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors text-lg leading-none" title="Αφαίρεση από αυτή τη βάρδια">&times;</button>
+            </div>
+        </div>
+        <div class="flex flex-wrap sm:flex-nowrap gap-2 items-center pl-7">
+            <div class="flex items-center gap-1">
+                <input type="number" inputmode="decimal" class="modal-emp-hours w-20 px-2.5 py-1.5 text-base sm:text-sm bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none tabular-nums" value="${hours}" step="0.5" min="0" title="Ώρες εργασίας">
+                <span class="text-[11px] text-slate-400 font-medium">ώρ.</span>
+            </div>
+            ${extraRateInputHtml}
+            <select class="modal-emp-shift flex-grow px-2.5 py-1.5 text-base sm:text-sm bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none">
+                <option value="morning" ${shift === 'morning' ? 'selected' : ''}>☀️ Πρωί</option>
+                <option value="night" ${shift === 'night' ? 'selected' : ''}>🌙 Βράδυ</option>
+                <option value="split" ${shift === 'split' ? 'selected' : ''}>⚡ Σπαστό</option>
+            </select>
+            <label class="flex items-center gap-1.5 cursor-pointer whitespace-nowrap bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 modal-emp-paid-drawer-label">
+                <input type="checkbox" class="modal-emp-paid-from-drawer w-4 h-4 text-primary rounded border-slate-300 focus:ring-primary" ${paidFromDrawer ? 'checked' : ''} title="Πληρώθηκε από το σημερινό ταμείο">
+                <span class="text-xs font-medium text-slate-600 leading-none">Από Ταμείο</span>
+            </label>
+        </div>
+        <details class="pl-7 mt-0.5 group">
+            <summary class="text-xs font-medium text-blue-600 cursor-pointer select-none py-1">⏱️ Προσθήκη ακριβούς ωραρίου (προαιρετικό)</summary>
+            <div class="flex items-center gap-2 w-full justify-start flex-wrap bg-white p-2.5 mt-1 rounded-xl border border-slate-200 shadow-sm">
+                <div class="flex flex-col items-center">
+                    <label class="text-[10px] text-slate-500 font-bold mb-1">Από</label>
+                    <input type="time" class="modal-emp-time-from p-1.5 border border-slate-300 rounded-lg focus:ring-primary outline-none bg-slate-50/50 text-slate-700 w-[96px] text-center text-xs font-medium tabular-nums" value="">
+                </div>
+                <span class="text-slate-400 font-bold mt-3">-</span>
+                <div class="flex flex-col items-center">
+                    <label class="text-[10px] text-slate-500 font-bold mb-1">Έως</label>
+                    <input type="time" class="modal-emp-time-to p-1.5 border border-slate-300 rounded-lg focus:ring-primary outline-none bg-slate-50/50 text-slate-700 w-[96px] text-center text-xs font-medium tabular-nums" value="">
+                </div>
+                <div class="w-px h-6 bg-slate-200 mx-1 mt-3 hidden sm:block"></div>
+                <div class="flex flex-col items-center">
+                    <label class="text-[10px] text-slate-500 font-bold mb-1">Από (2)</label>
+                    <input type="time" class="modal-emp-time-from-2 p-1.5 border border-slate-300 rounded-lg focus:ring-primary outline-none bg-slate-50/50 text-slate-700 w-[96px] text-center text-xs font-medium tabular-nums" value="">
+                </div>
+                <span class="text-slate-400 font-bold mt-3">-</span>
+                <div class="flex flex-col items-center">
+                    <label class="text-[10px] text-slate-500 font-bold mb-1">Έως (2)</label>
+                    <input type="time" class="modal-emp-time-to-2 p-1.5 border border-slate-300 rounded-lg focus:ring-primary outline-none bg-slate-50/50 text-slate-700 w-[96px] text-center text-xs font-medium tabular-nums" value="">
+                </div>
+            </div>
+        </details>
+    `;
+
+    const activeCb = li.querySelector('.modal-emp-active');
+    const hoursInput = li.querySelector('.modal-emp-hours');
+    const extraRateInput = li.querySelector('.modal-emp-extra-rate');
+    const shiftSelect = li.querySelector('.modal-emp-shift');
+    const paidCb = li.querySelector('.modal-emp-paid-from-drawer');
+    const paidLabel = li.querySelector('.modal-emp-paid-drawer-label');
+    const removeBtn = li.querySelector('.modal-emp-remove-adhoc');
+
+    const timeFromInput = li.querySelector('.modal-emp-time-from');
+    const timeToInput = li.querySelector('.modal-emp-time-to');
+    const timeFrom2Input = li.querySelector('.modal-emp-time-from-2');
+    const timeTo2Input = li.querySelector('.modal-emp-time-to-2');
+
+    const handleTimeInputChange = () => {
+        const from = timeFromInput.value;
+        const to = timeToInput.value;
+        const from2 = timeFrom2Input.value;
+        const to2 = timeTo2Input.value;
+
+        li.dataset.timeFrom = from;
+        li.dataset.timeTo = to;
+        li.dataset.timeFrom2 = from2;
+        li.dataset.timeTo2 = to2;
+
+        let diff1 = 0;
+        let diff2 = 0;
+        let detectedShift = shiftSelect.value;
+
+        if (from) {
+            const [fromH] = from.split(':').map(Number);
+            if (fromH >= 5 && fromH < 16) detectedShift = 'morning';
+            else detectedShift = 'night';
+        }
+        if (from && to) {
+            const [fromH, fromM] = from.split(':').map(Number);
+            const [toH, toM] = to.split(':').map(Number);
+            let fromDec = fromH + fromM / 60;
+            let toDec = toH + toM / 60;
+            if (toDec < fromDec) toDec += 24;
+            diff1 = toDec - fromDec;
+        }
+        if (from2 || to2) detectedShift = 'split';
+        if (from2 && to2) {
+            const [fromH, fromM] = from2.split(':').map(Number);
+            const [toH, toM] = to2.split(':').map(Number);
+            let fromDec = fromH + fromM / 60;
+            let toDec = toH + toM / 60;
+            if (toDec < fromDec) toDec += 24;
+            diff2 = toDec - fromDec;
+        }
+
+        shiftSelect.value = detectedShift;
+        const totalHours = diff1 + diff2;
+        if (totalHours > 0) {
+            hoursInput.value = (Math.round(totalHours * 100) / 100).toString();
+        }
+        recalculateModalShiftsTotal();
+    };
+
+    [timeFromInput, timeToInput, timeFrom2Input, timeTo2Input].forEach(inp => {
+        inp.addEventListener('input', handleTimeInputChange);
+    });
+
+    activeCb.addEventListener('change', (e) => {
+        if (e.target.checked) {
+            if (parseFloat(hoursInput.value) === 0) {
+                hoursInput.value = parseFloat(li.dataset.scheduledHours) || 8;
+            }
+            hoursInput.disabled = false;
+            if (extraRateInput) {
+                extraRateInput.disabled = false;
+                extraRateInput.classList.remove('opacity-50');
+            }
+            shiftSelect.disabled = false;
+            paidCb.disabled = false;
+            hoursInput.classList.remove('opacity-50');
+            shiftSelect.classList.remove('opacity-50');
+            paidLabel.classList.remove('opacity-50');
+            li.classList.remove('opacity-60');
+        } else {
+            hoursInput.value = 0;
+            hoursInput.disabled = true;
+            if (extraRateInput) {
+                extraRateInput.disabled = true;
+                extraRateInput.classList.add('opacity-50');
+            }
+            shiftSelect.disabled = true;
+            paidCb.disabled = true;
+            hoursInput.classList.add('opacity-50');
+            shiftSelect.classList.add('opacity-50');
+            paidLabel.classList.add('opacity-50');
+            li.classList.add('opacity-60');
+        }
+        recalculateModalShiftsTotal();
+    });
+
+    hoursInput.addEventListener('input', recalculateModalShiftsTotal);
+    paidCb.addEventListener('change', updateModalDrawerStatus);
+
+    if (extraRateInput) {
+        extraRateInput.addEventListener('input', () => {
+            const parsedRate = parseFloat((extraRateInput.value || '').replace(',', '.'));
+            li.dataset.empRate = String(Number.isFinite(parsedRate) && parsedRate >= 0 ? parsedRate : 0);
+            recalculateModalShiftsTotal();
+        });
+    }
+
+    if (removeBtn) {
+        removeBtn.addEventListener('click', () => {
+            li.remove();
+            if (modalShiftsList.querySelectorAll('li[data-emp-name]').length === 0) {
+                const existingTotalRow = modalShiftsList.querySelector('.modal-staff-total-val')?.closest('li');
+                if (existingTotalRow) existingTotalRow.remove();
+                const emptyLi = document.createElement('li');
+                emptyLi.className = 'italic text-slate-400 py-1 modal-empty-shifts-msg';
+                emptyLi.textContent = 'Κανένας εργαζόμενος.';
+                modalShiftsList.appendChild(emptyLi);
+            }
+            populateModalUnscheduledStaffDropdown();
+            updateModalAddStaffPreview();
+            recalculateModalShiftsTotal();
+        });
+    }
+
+    if (totalLi && totalLi.parentNode === modalShiftsList) {
+        modalShiftsList.insertBefore(li, totalLi);
+    } else {
+        modalShiftsList.appendChild(li);
+    }
+
+    recalculateModalShiftsTotal();
+};
+
+const initModalAddStaffControls = () => {
+    if (modalAddStaffState.initialized || !modalAddStaffContainer) return;
+    modalAddStaffState.initialized = true;
+
+    const closePanel = () => {
+        if (modalAddStaffPanel) modalAddStaffPanel.classList.add('hidden');
+    };
+
+    if (toggleModalAddStaffBtn) {
+        toggleModalAddStaffBtn.addEventListener('click', () => {
+            if (!modalAddStaffPanel) return;
+            const willOpen = modalAddStaffPanel.classList.contains('hidden');
+            if (!willOpen) {
+                closePanel();
+                return;
+            }
+            const availableCount = populateModalUnscheduledStaffDropdown();
+            if (modalAddStaffHours) modalAddStaffHours.value = '8';
+            if (modalAddStaffShift) {
+                modalAddStaffShift.value = new Date().getHours() >= 16 ? 'night' : 'morning';
+            }
+            if (modalAddStaffPaidFromDrawer) modalAddStaffPaidFromDrawer.checked = true;
+            if (modalAddExtraStaffName) modalAddExtraStaffName.value = '';
+            if (modalAddExtraStaffRate) modalAddExtraStaffRate.value = '';
+
+            modalAddStaffPanel.classList.remove('hidden');
+            setModalAddStaffMode(availableCount > 0 ? 'existing' : 'extra');
+            if (availableCount === 0 && modalAddExtraStaffName) {
+                modalAddExtraStaffName.focus();
+            }
+        });
+    }
+
+    if (closeModalAddStaffPanelBtn) closeModalAddStaffPanelBtn.addEventListener('click', closePanel);
+    if (cancelModalAddStaffBtn) cancelModalAddStaffBtn.addEventListener('click', closePanel);
+
+    if (modalAddStaffModeExistingBtn) {
+        modalAddStaffModeExistingBtn.addEventListener('click', () => {
+            populateModalUnscheduledStaffDropdown();
+            setModalAddStaffMode('existing');
+        });
+    }
+
+    if (modalAddStaffModeExtraBtn) {
+        modalAddStaffModeExtraBtn.addEventListener('click', () => {
+            setModalAddStaffMode('extra');
+            if (modalAddExtraStaffName) modalAddExtraStaffName.focus();
+        });
+    }
+
+    [modalAddExistingStaffSelect, modalAddExtraStaffRate, modalAddStaffHours].forEach(el => {
+        if (el) {
+            el.addEventListener('input', updateModalAddStaffPreview);
+            el.addEventListener('change', updateModalAddStaffPreview);
+        }
+    });
+
+    if (modalAddExtraStaffName && modalAddExtraStaffRate) {
+        modalAddExtraStaffName.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                modalAddExtraStaffRate.focus();
+            }
+        });
+    }
+    if (modalAddExtraStaffRate && modalAddStaffHours) {
+        modalAddExtraStaffRate.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                modalAddStaffHours.focus();
+            }
+        });
+    }
+    if (modalAddStaffHours && confirmModalAddStaffBtn) {
+        modalAddStaffHours.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                confirmModalAddStaffBtn.click();
+            }
+        });
+    }
+
+    if (confirmModalAddStaffBtn) {
+        confirmModalAddStaffBtn.addEventListener('click', () => {
+            const hours = parseFloat((modalAddStaffHours?.value || '').replace(',', '.'));
+            if (!Number.isFinite(hours) || hours <= 0) {
+                showToast('Παρακαλώ εισάγετε έγκυρες ώρες εργασίας (μεγαλύτερες από 0).', 'warning');
+                modalAddStaffHours?.focus();
+                return;
+            }
+
+            const shift = modalAddStaffShift?.value || 'morning';
+            const paidFromDrawer = modalAddStaffPaidFromDrawer ? modalAddStaffPaidFromDrawer.checked : true;
+            const presentNames = getCurrentModalStaffNamesSet();
+
+            if (modalAddStaffState.mode === 'existing') {
+                const selectedOpt = modalAddExistingStaffSelect?.selectedOptions?.[0];
+                if (!selectedOpt || modalAddExistingStaffSelect.classList.contains('hidden')) {
+                    showToast('Δεν υπάρχει διαθέσιμος εργαζόμενος στη λίστα. Επιλέξτε «Έκτακτος».', 'warning');
+                    return;
+                }
+                const name = selectedOpt.value.trim();
+                const rate = parseFloat(selectedOpt.dataset.rate) || 0;
+                if (presentNames.has(name.toLowerCase())) {
+                    showToast(`Ο εργαζόμενος «${name}» βρίσκεται ήδη στη λίστα της βάρδιας.`, 'warning');
+                    return;
+                }
+
+                appendAdhocModalStaffRow({ name, rate, hours, shift, paidFromDrawer, isExtra: false });
+                showToast(`Προστέθηκε ο/η ${name} μόνο για αυτή τη βάρδια.`, 'info');
+            } else {
+                const name = (modalAddExtraStaffName?.value || '').trim();
+                if (!name) {
+                    showToast('Παρακαλώ εισάγετε το όνομα του έκτακτου εργαζόμενου.', 'warning');
+                    modalAddExtraStaffName?.focus();
+                    return;
+                }
+                if (presentNames.has(name.toLowerCase())) {
+                    showToast(`Υπάρχει ήδη εργαζόμενος «${name}» στη λίστα της βάρδιας.`, 'warning');
+                    return;
+                }
+                const rateStr = (modalAddExtraStaffRate?.value || '').trim().replace(',', '.');
+                const rate = rateStr === '' ? NaN : parseFloat(rateStr);
+                if (!Number.isFinite(rate) || rate < 0) {
+                    showToast('Παρακαλώ εισάγετε έγκυρο ωρομίσθιο (π.χ. 6.50).', 'warning');
+                    modalAddExtraStaffRate?.focus();
+                    return;
+                }
+
+                appendAdhocModalStaffRow({ name, rate, hours, shift, paidFromDrawer, isExtra: true });
+                showToast(`Προστέθηκε έκτακτος εργαζόμενος «${name}» (${hours} ώρ.).`, 'info');
+            }
+
+            if (modalAddExtraStaffName) modalAddExtraStaffName.value = '';
+            if (modalAddExtraStaffRate) modalAddExtraStaffRate.value = '';
+            if (modalAddStaffHours) modalAddStaffHours.value = '8';
+            if (modalAddStaffPaidFromDrawer) modalAddStaffPaidFromDrawer.checked = true;
+            populateModalUnscheduledStaffDropdown();
+            updateModalAddStaffPreview();
+            closePanel();
+        });
+    }
+};
+
+const resetModalAddStaffPanel = (alreadyWorkedEmpNames = []) => {
+    initModalAddStaffControls();
+    modalAddStaffState.alreadyWorkedEmpNames = Array.isArray(alreadyWorkedEmpNames) ? alreadyWorkedEmpNames : [];
+    if (modalAddStaffPanel) modalAddStaffPanel.classList.add('hidden');
+    if (modalAddExtraStaffName) modalAddExtraStaffName.value = '';
+    if (modalAddExtraStaffRate) modalAddExtraStaffRate.value = '';
+    if (modalAddStaffHours) modalAddStaffHours.value = '8';
+    if (modalAddStaffPaidFromDrawer) modalAddStaffPaidFromDrawer.checked = true;
+    populateModalUnscheduledStaffDropdown();
+    updateModalAddStaffPreview();
+};
+
 export const openDayModal = (year, month, day, mode = 'closure') => {
     appState.currentDayModalMode = mode;
     const targetDate = new Date(year, month, day);
@@ -1453,7 +1986,7 @@ export const openDayModal = (year, month, day, mode = 'closure') => {
     });
 
     if (workingEmployeesCount === 0) {
-        modalShiftsList.innerHTML = '<li class="italic text-slate-400 py-1">Κανένας εργαζόμενος.</li>';
+        modalShiftsList.innerHTML = '<li class="italic text-slate-400 py-1 modal-empty-shifts-msg">Κανένας εργαζόμενος.</li>';
     } else {
         if (primaryShiftItems.length === 0 && upcomingNightShiftItems.length > 0) {
             const infoLi = document.createElement('li');
@@ -1509,6 +2042,8 @@ export const openDayModal = (year, month, day, mode = 'closure') => {
     drawerCash.value = '';
     zReceipt.value = '';
     if (modalCashierName) modalCashierName.value = '';
+
+    resetModalAddStaffPanel(alreadyWorkedEmpNames);
 
     updateModalExpensesUI();    modalDrawerStatus.classList.add('hidden');
     dayModal.classList.remove('hidden');

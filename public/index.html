@@ -961,6 +961,71 @@
                     <ul id="modalShiftsList" class="text-sm text-slate-700 space-y-2.5">
                         <li class="italic text-slate-400">Αναμονή δεδομένων...</li>
                     </ul>
+                    <!-- Προσθετική επιλογή: Προσθήκη εργαζόμενου (εκτός προγράμματος ή έκτακτου) μόνο για αυτή τη βάρδια -->
+                    <div id="modalAddStaffContainer" class="mt-3">
+                        <button type="button" id="toggleModalAddStaffBtn" class="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-dashed border-blue-300 bg-blue-50/40 hover:bg-blue-50 text-blue-700 text-xs font-semibold transition-colors">
+                            <span class="text-sm leading-none">+</span>
+                            <span>Προσθήκη Εργαζόμενου / Έκτακτου (μόνο για σήμερα)</span>
+                        </button>
+
+                        <div id="modalAddStaffPanel" class="hidden mt-2.5 p-3 rounded-xl bg-slate-50/90 border border-slate-200/90 space-y-2.5">
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="inline-flex bg-slate-200/70 p-0.5 rounded-lg gap-0.5">
+                                    <button type="button" id="modalAddStaffModeExistingBtn" class="px-2.5 py-1 rounded-md text-xs font-semibold bg-white text-slate-900 shadow-sm transition-all">👤 Από Προσωπικό</button>
+                                    <button type="button" id="modalAddStaffModeExtraBtn" class="px-2.5 py-1 rounded-md text-xs font-semibold text-slate-600 hover:text-slate-900 transition-all">✨ Έκτακτος</button>
+                                </div>
+                                <button type="button" id="closeModalAddStaffPanelBtn" class="text-slate-400 hover:text-slate-600 text-lg leading-none px-1.5 py-0.5 rounded-md hover:bg-slate-200/60 transition-colors" title="Κλείσιμο">&times;</button>
+                            </div>
+
+                            <!-- Επιλογή Α: Υπάρχων εργαζόμενος που είχε ρεπό σήμερα -->
+                            <div id="modalAddExistingStaffArea" class="space-y-1.5">
+                                <label for="modalAddExistingStaffSelect" class="block text-[11px] font-semibold text-slate-600">Επιλέξτε εργαζόμενο (εκτός σημερινού προγράμματος)</label>
+                                <select id="modalAddExistingStaffSelect" class="w-full px-3 py-2 text-base sm:text-sm bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none"></select>
+                                <p id="modalAddExistingStaffEmptyMsg" class="hidden text-[11px] text-amber-700 bg-amber-50 border border-amber-200/80 rounded-lg px-2.5 py-1.5">Όλοι οι καταχωρημένοι εργαζόμενοι βρίσκονται ήδη στη λίστα. Μπορείτε να προσθέσετε <b>Έκτακτο</b> από τη διπλανή καρτέλα.</p>
+                            </div>
+
+                            <!-- Επιλογή Β: Έκτακτος / εξωτερικός εργαζόμενος -->
+                            <div id="modalAddExtraStaffArea" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <div>
+                                    <label for="modalAddExtraStaffName" class="block text-[11px] font-semibold text-slate-600 mb-1">Όνομα Έκτακτου</label>
+                                    <input type="text" id="modalAddExtraStaffName" maxlength="100" placeholder="π.χ. Νίκος (Έκτακτος)" class="w-full px-3 py-2 text-base sm:text-sm bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none">
+                                </div>
+                                <div>
+                                    <label for="modalAddExtraStaffRate" class="block text-[11px] font-semibold text-slate-600 mb-1">Ωρομίσθιο (€ / ώρα)</label>
+                                    <input type="number" inputmode="decimal" id="modalAddExtraStaffRate" placeholder="π.χ. 6.50" min="0" step="0.01" class="w-full px-3 py-2 text-base sm:text-sm bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none tabular-nums">
+                                </div>
+                            </div>
+
+                            <!-- Κοινά πεδία βάρδιας -->
+                            <div class="flex flex-wrap sm:flex-nowrap items-end gap-2">
+                                <div class="w-24">
+                                    <label for="modalAddStaffHours" class="block text-[11px] font-semibold text-slate-600 mb-1">Ώρες</label>
+                                    <input type="number" inputmode="decimal" id="modalAddStaffHours" value="8" min="0.5" step="0.5" class="w-full px-2.5 py-2 text-base sm:text-sm bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none tabular-nums">
+                                </div>
+                                <div class="flex-1 min-w-[120px]">
+                                    <label for="modalAddStaffShift" class="block text-[11px] font-semibold text-slate-600 mb-1">Βάρδια</label>
+                                    <select id="modalAddStaffShift" class="w-full px-2.5 py-2 text-base sm:text-sm bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none">
+                                        <option value="morning">☀️ Πρωί</option>
+                                        <option value="night">🌙 Βράδυ</option>
+                                        <option value="split">⚡ Σπαστό</option>
+                                    </select>
+                                </div>
+                                <label class="flex items-center gap-1.5 cursor-pointer whitespace-nowrap bg-white px-2.5 py-2 rounded-xl border border-slate-200 min-h-[40px] sm:min-h-[38px]">
+                                    <input type="checkbox" id="modalAddStaffPaidFromDrawer" checked class="w-4 h-4 text-primary rounded border-slate-300 focus:ring-primary">
+                                    <span class="text-xs font-medium text-slate-600 leading-none">Από Ταμείο</span>
+                                </label>
+                            </div>
+
+                            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70">
+                                <span id="modalAddStaffCostPreview" class="text-xs font-semibold text-slate-600 tabular-nums">Κόστος: 0,00 €</span>
+                                <div class="flex items-center gap-1.5 ml-auto">
+                                    <button type="button" id="cancelModalAddStaffBtn" class="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 text-xs font-semibold transition-colors">Ακύρωση</button>
+                                    <button type="button" id="confirmModalAddStaffBtn" class="px-3.5 py-1.5 rounded-xl bg-primary hover:bg-blue-700 text-white text-xs font-semibold shadow-sm transition-colors">+ Προσθήκη στη Βάρδια</button>
+                                </div>
+                            </div>
+                            <p class="text-[10px] text-slate-400 leading-snug">ℹ️ Προστίθεται μόνο σε αυτό το κλείσιμο βάρδιας — δεν αλλάζει το σταθερό εβδομαδιαίο πρόγραμμα.</p>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Έξοδα Ημέρας -->

@@ -1128,7 +1128,10 @@ export const renderShiftPlanner = () => {
     const prevScrollEl = container.querySelector('#spTableScrollWrapper');
     const prevScrollLeft = prevScrollEl ? prevScrollEl.scrollLeft : 0;
     const wasTargetFocused = document.activeElement && document.activeElement.id === 'spMonthlyTargetInput';
-    const prevCursorPos = wasTargetFocused ? document.activeElement.selectionStart : null;
+    let prevCursorPos = null;
+    if (wasTargetFocused) {
+        try { prevCursorPos = document.activeElement.selectionStart; } catch (e) { prevCursorPos = null; }
+    }
 
     const hasAnyDraftOverrides = Object.keys(plannerState.draft.overrides || {}).length > 0;
     const avgDailyTargetBudget = monthlyTarget > 0 ? (monthlyTarget / draftMetrics.daysInMonth) : 0;
@@ -1148,7 +1151,7 @@ export const renderShiftPlanner = () => {
         const cls = isActive
             ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
             : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200';
-        return `<button type="button" data-sp-mode="${btn.id}" title="${btn.title}" class="sp-mode-btn px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition-all whitespace-nowrap">${btn.label}</button>`;
+        return `<button type="button" data-sp-mode="${btn.id}" aria-pressed="${isActive ? 'true' : 'false'}" title="${btn.title}" class="sp-mode-btn cursor-pointer select-none touch-manipulation active:scale-95 px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition-all whitespace-nowrap ${cls}">${btn.label}</button>`;
     }).join('');
 
     // Χτίσιμο κεφαλίδας πίνακα (1..daysInMonth)
@@ -1563,73 +1566,118 @@ export const renderShiftPlanner = () => {
         }
     }
 
-    // --- Event Listeners στο νέο DOM ---
-    const targetInput = container.querySelector('#spMonthlyTargetInput');
-    if (targetInput) {
-        targetInput.addEventListener('input', (e) => {
-            const val = parseFloat(e.target.value);
+    // Διασφάλιση σταθερού Event Delegation στο container (ανεξάρτητο από re-renders & αξιόπιστο σε touch/mobile)
+    ensureContainerDelegation(container);
+};
+
+// Σταθερό Event Delegation (δένεται μία φορά ανά container)
+const delegatedContainers = new WeakSet();
+
+const ensureContainerDelegation = (container) => {
+    if (!container || delegatedContainers.has(container)) return;
+    delegatedContainers.add(container);
+
+    container.addEventListener('input', (e) => {
+        const targetEl = e.target instanceof Element ? e.target : e.target?.parentElement;
+        if (!targetEl) return;
+
+        const targetInput = targetEl.closest('#spMonthlyTargetInput');
+        if (targetInput && container.contains(targetInput)) {
+            const val = parseFloat(targetInput.value);
             plannerState.draft.monthly_target = Number.isFinite(val) && val >= 0 ? val : 0;
             renderShiftPlanner();
-        });
-    }
-
-    container.querySelector('#spModeNetBtn')?.addEventListener('click', () => {
-        if (plannerState.draft.include_ika) {
-            plannerState.draft.include_ika = false;
-            renderShiftPlanner();
         }
     });
 
-    container.querySelector('#spModeIkaBtn')?.addEventListener('click', () => {
-        if (!plannerState.draft.include_ika) {
-            plannerState.draft.include_ika = true;
-            renderShiftPlanner();
+    container.addEventListener('click', (e) => {
+        const targetEl = e.target instanceof Element ? e.target : e.target?.parentElement;
+        if (!targetEl) return;
+
+        const modeBtn = targetEl.closest('.sp-mode-btn[data-sp-mode]');
+        if (modeBtn && container.contains(modeBtn)) {
+            const nextMode = modeBtn.dataset.spMode || 'edit';
+            if (plannerState.clickMode !== nextMode || modeBtn.getAttribute('aria-pressed') !== 'true') {
+                plannerState.clickMode = nextMode;
+                renderShiftPlanner();
+            }
+            return;
         }
-    });
 
-    container.querySelectorAll('.sp-mode-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-            plannerState.clickMode = btn.dataset.spMode || 'edit';
+        const netBtn = targetEl.closest('#spModeNetBtn');
+        if (netBtn && container.contains(netBtn)) {
+            if (plannerState.draft.include_ika) {
+                plannerState.draft.include_ika = false;
+                renderShiftPlanner();
+            }
+            return;
+        }
+
+        const ikaBtn = targetEl.closest('#spModeIkaBtn');
+        if (ikaBtn && container.contains(ikaBtn)) {
+            if (!plannerState.draft.include_ika) {
+                plannerState.draft.include_ika = true;
+                renderShiftPlanner();
+            }
+            return;
+        }
+
+        const discardBtn = targetEl.closest('#spDiscardDraftBtn');
+        if (discardBtn && container.contains(discardBtn)) {
+            if (discardBtn.disabled) return;
+            discardShiftPlannerDraft();
+            showToast('Οι δοκιμές ακυρώθηκαν. Επανήλθε το αποθηκευμένο πλάνο.', 'info');
+            return;
+        }
+
+        const saveBtn = targetEl.closest('#spSavePlanBtn');
+        if (saveBtn && container.contains(saveBtn)) {
+            if (saveBtn.disabled) return;
+            saveShiftPlanToServer();
+            return;
+        }
+
+        const resetBtn = targetEl.closest('#spResetMonthToBaseBtn');
+        if (resetBtn && container.contains(resetBtn)) {
+            plannerState.draft.overrides = {};
             renderShiftPlanner();
-        });
-    });
+            showToast('Έγινε προεπισκόπηση επαναφοράς στο βασικό πρόγραμμα. Πατήστε «OK / Αποθήκευση» για εφαρμογή.', 'info');
+            return;
+        }
 
-    container.querySelector('#spDiscardDraftBtn')?.addEventListener('click', () => {
-        discardShiftPlannerDraft();
-        showToast('Οι δοκιμές ακυρώθηκαν. Επανήλθε το αποθηκευμένο πλάνο.', 'info');
-    });
-
-    container.querySelector('#spSavePlanBtn')?.addEventListener('click', () => {
-        saveShiftPlanToServer();
-    });
-
-    container.querySelector('#spResetMonthToBaseBtn')?.addEventListener('click', () => {
-        plannerState.draft.overrides = {};
-        renderShiftPlanner();
-        showToast('Έγινε προεπισκόπηση επαναφοράς στο βασικό πρόγραμμα. Πατήστε «OK / Αποθήκευση» για εφαρμογή.', 'info');
-    });
-
-    container.querySelectorAll('.sp-cell-btn').forEach(btn => {
-        const empName = btn.dataset.spEmp;
-        const dateStr = btn.dataset.spDate;
-        const dayOfWeek = parseInt(btn.dataset.spDow, 10);
-        const emp = employees.find(e => e.name === empName);
-        if (!emp) return;
-
-        btn.addEventListener('click', (e) => {
+        const cellBtn = targetEl.closest('.sp-cell-btn[data-sp-emp][data-sp-date]');
+        if (cellBtn && container.contains(cellBtn)) {
+            const empName = cellBtn.dataset.spEmp;
+            const dateStr = cellBtn.dataset.spDate;
+            const dayOfWeek = parseInt(cellBtn.dataset.spDow, 10);
+            const employees = readAdminEmployeesFromDom();
+            const emp = employees.find(item => item.name === empName);
+            if (!emp) return;
             handleOpenCellClick(emp, dateStr, dayOfWeek, Boolean(e.shiftKey));
-        });
+        }
+    });
 
-        btn.addEventListener('contextmenu', (e) => {
+    container.addEventListener('contextmenu', (e) => {
+        const targetEl = e.target instanceof Element ? e.target : e.target?.parentElement;
+        if (!targetEl) return;
+
+        const cellBtn = targetEl.closest('.sp-cell-btn[data-sp-emp][data-sp-date]');
+        if (cellBtn && container.contains(cellBtn)) {
             e.preventDefault();
+            const empName = cellBtn.dataset.spEmp;
+            const dateStr = cellBtn.dataset.spDate;
+            const dayOfWeek = parseInt(cellBtn.dataset.spDow, 10);
+            const employees = readAdminEmployeesFromDom();
+            const emp = employees.find(item => item.name === empName);
+            if (!emp) return;
             handleOpenCellClick(emp, dateStr, dayOfWeek, true);
-        });
+        }
     });
 };
 
 export const initShiftPlanner = ({ containerEl, onPlanSaved } = {}) => {
     plannerState.containerEl = containerEl || document.getElementById('shiftPlannerView');
     plannerState.onPlanSaved = typeof onPlanSaved === 'function' ? onPlanSaved : null;
+    ensureContainerDelegation(plannerState.containerEl);
     ensureCellEditorModal();
     renderShiftPlanner();
 };
