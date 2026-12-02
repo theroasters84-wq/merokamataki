@@ -40,6 +40,7 @@
         }
         /* Modern Segmented Pill Control compatibility with app.js tab switching */
         #tabDashboard.border-primary,
+        #tabShiftPlanner.border-primary,
         #tabMonthlyReport.border-primary {
             background-color: #ffffff;
             color: #0f172a;
@@ -47,12 +48,14 @@
             font-weight: 600;
         }
         #tabDashboard.border-transparent,
+        #tabShiftPlanner.border-transparent,
         #tabMonthlyReport.border-transparent {
             background-color: transparent;
             color: #64748b;
             box-shadow: none;
         }
         #tabDashboard.border-transparent:hover,
+        #tabShiftPlanner.border-transparent:hover,
         #tabMonthlyReport.border-transparent:hover {
             color: #1e293b;
             background-color: rgba(255, 255, 255, 0.45);
@@ -236,9 +239,12 @@
 
         <!-- Modern Segmented Pill Control Tabs Navigation -->
         <div class="mb-6">
-            <nav class="bg-slate-200/70 p-1 rounded-xl inline-flex w-full sm:w-auto gap-1">
+            <nav class="bg-slate-200/70 p-1 rounded-xl inline-flex flex-wrap sm:flex-nowrap w-full sm:w-auto gap-1">
                 <button id="tabDashboard" class="border-primary text-primary flex-1 sm:flex-initial whitespace-nowrap py-2.5 px-4 rounded-lg border-0 font-medium text-xs sm:text-sm transition-all">
                     📅 Ημερολόγιο Βαρδιών
+                </button>
+                <button id="tabShiftPlanner" class="admin-only hidden border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 flex-1 sm:flex-initial whitespace-nowrap py-2.5 px-4 rounded-lg border-0 font-medium text-xs sm:text-sm transition-all">
+                    🗓️ Πλάνο Βαρδιών &amp; Στόχος
                 </button>
                 <button id="tabMonthlyReport" class="admin-only hidden border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 flex-1 sm:flex-initial whitespace-nowrap py-2.5 px-4 rounded-lg border-0 font-medium text-xs sm:text-sm transition-all">
                     📈 Μηνιαία Αναφορά
@@ -389,6 +395,80 @@
                     </div>
                 </div>
 
+                <!-- Κάρτα 2β: Συμπαγής Εικόνα «Μήνας μέχρι στιγμής» (Admin Only) -->
+                <div id="dashMtdCard" class="admin-only hidden lg:col-span-2 rounded-2xl border border-slate-200/80 bg-white shadow-sm p-5 sm:p-6">
+                    <div class="flex flex-wrap items-center justify-between gap-3 mb-4 border-b border-slate-100 pb-3">
+                        <div class="flex items-center gap-2.5 flex-wrap">
+                            <h2 class="text-lg sm:text-xl font-bold text-slate-900">📈 Μήνας μέχρι στιγμής</h2>
+                            <span id="dashMtdMonthBadge" class="text-xs font-bold text-primary bg-blue-50 border border-blue-200/80 px-2.5 py-1 rounded-full">Τρέχων Μήνας</span>
+                            <span id="dashMtdDaysBadge" class="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200/80 px-2.5 py-0.5 rounded-full tabular-nums">Πάγια: 0 / 30 ημ.</span>
+                        </div>
+                        <button type="button" id="dashMtdOpenReportBtn" class="text-xs sm:text-sm font-semibold text-primary hover:text-blue-700 bg-blue-50/70 hover:bg-blue-100 border border-blue-200/80 px-3.5 py-1.5 rounded-xl transition-colors">
+                            Αναλυτική Αναφορά &rarr;
+                        </button>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 tabular-nums">
+                        <!-- 1. Τζίρος μέχρι στιγμής -->
+                        <div class="bg-emerald-50/60 border border-emerald-200/70 rounded-xl p-3.5">
+                            <p class="text-[11px] uppercase tracking-wider font-bold text-emerald-800">Τζίρος μέχρι στιγμής</p>
+                            <p id="dashMtdGrossRev" class="text-xl font-bold text-emerald-900 mt-0.5">0,00 €</p>
+                            <p id="dashMtdNetRev" class="text-[11px] font-semibold text-emerald-700 mt-1">Καθαρός (άνευ ΦΠΑ): 0,00 €</p>
+                            <p id="dashMtdPosCash" class="text-[10px] text-slate-600 mt-0.5">💳 POS: 0,00 € | 💵 Μετρ.: 0,00 €</p>
+                        </div>
+
+                        <!-- 2. Συνολικά Έξοδα μέχρι στιγμής -->
+                        <div class="bg-rose-50/60 border border-rose-200/70 rounded-xl p-3.5">
+                            <p class="text-[11px] uppercase tracking-wider font-bold text-rose-800">Συνολικά Έξοδα (Κόστος)</p>
+                            <p id="dashMtdTotalCosts" class="text-xl font-bold text-rose-900 mt-0.5">0,00 €</p>
+                            <p id="dashMtdTotalCostsWithIka" class="text-[11px] font-semibold text-rose-700 mt-1">Με +35% ΙΚΑ: 0,00 €</p>
+                            <p class="text-[10px] text-slate-500 mt-0.5">Υλικά + Λογαριασμοί + Προσωπικό + Πάγια</p>
+                        </div>
+
+                        <!-- 3. Υλικά / Food Cost -->
+                        <div class="bg-slate-50/80 border border-slate-200/80 rounded-xl p-3.5">
+                            <div class="flex items-center justify-between gap-1">
+                                <p class="text-[11px] uppercase tracking-wider font-bold text-slate-600">Υλικά (Food Cost)</p>
+                                <span id="dashMtdFoodCostPct" class="text-xs font-bold px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-500">-%</span>
+                            </div>
+                            <p id="dashMtdMaterials" class="text-xl font-bold text-slate-900 mt-0.5">0,00 €</p>
+                            <p id="dashMtdMaterialsSplit" class="text-[10px] text-slate-500 mt-1">Αγαθά: 0,00 € | Αναλώσιμα: 0,00 €</p>
+                        </div>
+
+                        <!-- 4. Έξοδα Προσωπικού -->
+                        <div class="bg-blue-50/50 border border-blue-200/70 rounded-xl p-3.5">
+                            <p class="text-[11px] uppercase tracking-wider font-bold text-blue-800">Προσωπικό (Μεροκ. + ΙΚΑ)</p>
+                            <p id="dashMtdPayrollNet" class="text-xl font-bold text-blue-950 mt-0.5">0,00 €</p>
+                            <p id="dashMtdPayrollWithIka" class="text-[11px] font-semibold text-blue-700 mt-1">+ ΙΚΑ (35%): 0,00 € • Σύνολο: 0,00 €</p>
+                        </div>
+
+                        <!-- 5. Λογαριασμοί -->
+                        <div class="bg-orange-50/50 border border-orange-200/70 rounded-xl p-3.5">
+                            <p class="text-[11px] uppercase tracking-wider font-bold text-orange-800">Λογαριασμοί (ΔΕΚΟ / Internet)</p>
+                            <p id="dashMtdBills" class="text-xl font-bold text-orange-950 mt-0.5">0,00 €</p>
+                            <p class="text-[10px] text-slate-500 mt-1">Ρεύμα, νερό, τηλ./internet (εκτός σταθερών παγίων)</p>
+                        </div>
+
+                        <!-- 6. Πάγια (Αναλογικά vs Σταθερά 100%) -->
+                        <div class="bg-amber-50/60 border border-amber-200/80 rounded-xl p-3.5">
+                            <p class="text-[11px] uppercase tracking-wider font-bold text-amber-900">Πάγια (Αναλογικά έως σήμερα)</p>
+                            <p id="dashMtdFixedProRata" class="text-xl font-bold text-amber-900 mt-0.5">0,00 €</p>
+                            <p id="dashMtdFixedFull" class="text-[11px] font-semibold text-amber-800 mt-1">Σταθερό 100%: 0,00 € / μήνα</p>
+                        </div>
+                    </div>
+
+                    <!-- Καθαρό Αποτέλεσμα Μήνα μέχρι στιγμής -->
+                    <div class="mt-3.5 bg-slate-900 text-white rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 tabular-nums">
+                        <div>
+                            <p class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Καθαρό Αποτέλεσμα Μήνα μέχρι στιγμής</p>
+                            <p id="dashMtdNetProfit" class="text-xl sm:text-2xl font-bold text-white">0,00 €</p>
+                        </div>
+                        <div class="text-right">
+                            <span id="dashMtdNetProfitAfterIka" class="inline-block text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700 px-3 py-1.5 rounded-lg">Μετά από ΙΚΑ: 0,00 €</span>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- Κάρτα 3: Συνολική Εικόνα Εβδομάδας -->
                 <div class="admin-only hidden bg-gradient-to-br from-slate-800 to-slate-900 rounded-2xl shadow-lg p-5 sm:p-6 border border-slate-700/80 text-white flex flex-col justify-between">
                     <div>
@@ -512,7 +592,7 @@
                     <h2 class="text-lg sm:text-xl font-bold mb-4 text-slate-900 border-b border-slate-100 pb-3">⚙️ Ρυθμίσεις Καταστήματος</h2>
                     <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
                         <div>
-                            <label for="fixedOverheadsInput" class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">Μηνιαία Πάγια (Ενοίκιο, Ρεύμα, κτλ) σε €</label>
+                            <label for="fixedOverheadsInput" class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">Σταθερά Μηνιαία Πάγια (Ενοίκιο, Λογιστής, κ.λπ.) σε €</label>
                             <input type="number" inputmode="decimal" id="fixedOverheadsInput" class="w-full px-3.5 py-2.5 bg-slate-50/50 border border-slate-300 rounded-xl focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none tabular-nums transition-all" min="0" step="0.01" placeholder="0">
                         </div>
                         <div>
@@ -523,6 +603,9 @@
                             <label for="vatRateInput" class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">Μέσο Ποσοστό ΦΠΑ (%)</label>
                             <input type="number" inputmode="decimal" id="vatRateInput" class="w-full px-3.5 py-2.5 bg-slate-50/50 border border-slate-300 rounded-xl focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none tabular-nums transition-all" min="0" step="0.1" placeholder="13">
                         </div>
+                    </div>
+                    <div class="mb-4 rounded-xl bg-amber-50/80 border border-amber-200/80 px-3.5 py-2.5 text-xs text-amber-900 leading-relaxed">
+                        <b>💡 Αποφυγή Διπλοχρέωσης:</b> Στα <b>Σταθερά Μηνιαία Πάγια</b> βάλτε μόνο όσα είναι πάγια κάθε μήνα (π.χ. <b>Ενοίκιο, Λογιστής, Ασφάλεια</b> — το ΤΕΒΕ/ΕΦΚΑ ιδιοκτήτη προστίθεται αυτόματα από το διπλανό πεδίο). Τους λογαριασμούς (<b>Ρεύμα/ΔΕΗ, Νερό, Τηλέφωνο/Internet</b>) καταχωρήστε τους την ημέρα πληρωμής στην κατηγορία <b>«Λογαριασμός»</b> — <b>μην</b> τους βάζετε και στα δύο σημεία.
                     </div>
                     <button id="saveSettingsBtn" class="bg-slate-800 hover:bg-slate-900 text-white font-semibold py-2.5 px-5 rounded-xl transition duration-200 ease-in-out shadow-sm text-sm">
                         Αποθήκευση Ρυθμίσεων
@@ -576,6 +659,9 @@
             </div>
         </div>
 
+        <!-- Shift Planner & Monthly Target View (Admin Only Tab Content) -->
+        <div id="shiftPlannerView" class="hidden"></div>
+
         <!-- Monthly Report View -->
         <div id="monthlyReportView" class="hidden">
             <div class="rounded-2xl border border-slate-200/80 bg-white shadow-sm p-4 sm:p-6">
@@ -592,18 +678,21 @@
                         <p class="text-xs text-emerald-700 font-semibold mb-2 uppercase tracking-wider">Συνολικά Έσοδα</p>
                         <p class="text-3xl sm:text-4xl font-bold text-emerald-700 tabular-nums" id="reportTotalRevenue">0.00 €</p>
                         <p class="text-xs text-emerald-600 mt-2 font-medium tabular-nums" id="reportNetRevenueDisplay">Καθαρός Τζίρος (άνευ ΦΠΑ): 0.00 €</p>
+                        <p class="text-[11px] text-emerald-700/80 mt-1 tabular-nums" id="reportRevenueExtraDisplay">ΦΠΑ: 0,00 € • POS: 0,00 € | Μετρ.: 0,00 €</p>
                     </div>
                     
                     <!-- Έξοδα -->
                     <div class="bg-rose-50/70 rounded-2xl p-5 border border-rose-200/70 shadow-sm flex flex-col items-center justify-center text-center">
-                        <p class="text-xs text-rose-700 font-semibold mb-2 uppercase tracking-wider">Αναλυτικά Έξοδα<br><span class="text-[11px] normal-case opacity-80">(από ημερήσια)</span></p>
+                        <p class="text-xs text-rose-700 font-semibold mb-2 uppercase tracking-wider">Αναλυτικά Έξοδα<br><span class="text-[11px] normal-case opacity-80">(Υλικά + Λογαριασμοί ημέρας)</span></p>
                         <p class="text-3xl sm:text-4xl font-bold text-rose-700 tabular-nums" id="reportTotalExpenses">0.00 €</p>
+                        <p class="text-[11px] text-rose-700/85 mt-2 font-medium tabular-nums" id="reportExpensesSplitDisplay">Υλικά: 0,00 € • Λογαριασμοί: 0,00 €</p>
                     </div>
                     
                     <!-- Food Cost -->
                     <div class="rounded-2xl border border-slate-200/80 bg-white shadow-sm p-5 flex flex-col items-center justify-center text-center">
-                        <p class="text-xs text-slate-500 font-semibold mb-2 uppercase tracking-wider">Food Cost Μήνα<br><span class="text-[11px] normal-case opacity-80">(Υλικά / Τζίρο)</span></p>
+                        <p class="text-xs text-slate-500 font-semibold mb-2 uppercase tracking-wider">Food Cost Μήνα<br><span class="text-[11px] normal-case opacity-80">(Υλικά / Καθαρό Τζίρο)</span></p>
                         <p class="text-3xl sm:text-4xl font-bold text-slate-400 tabular-nums" id="reportAverageFoodCost">-%</p>
+                        <p class="text-xs text-slate-600 mt-2 font-semibold tabular-nums" id="reportFoodCostAmountDisplay">Υλικά: 0,00 €</p>
                     </div>
                     
                     <!-- Μέσος Ημερήσιος Τζίρος -->
@@ -617,8 +706,9 @@
 
                     <!-- Πάγια -->
                     <div class="bg-amber-50/70 rounded-2xl p-5 border border-amber-200/70 shadow-sm flex flex-col items-center justify-center text-center">
-                        <p class="text-xs text-amber-800 font-semibold mb-2 uppercase tracking-wider">Αναλογικά Πάγια<br><span class="text-[11px] normal-case opacity-80">(έως σήμερα)</span></p>
+                        <p class="text-xs text-amber-800 font-semibold mb-2 uppercase tracking-wider">Αναλογικά Πάγια<br><span id="reportFixedCostsSubtitle" class="text-[11px] normal-case opacity-80">(ημερολογιακά έως σήμερα)</span></p>
                         <p class="text-3xl sm:text-4xl font-bold text-amber-700 tabular-nums" id="reportFixedCosts">0.00 €</p>
+                        <p class="text-[11px] text-amber-900/90 mt-2 font-semibold tabular-nums" id="reportFixedCostsFullDisplay">Σταθερό 100%: 0,00 € / μήνα</p>
                     </div>
                     
                     <!-- Κέρδος/Ζημιά -->
@@ -627,6 +717,103 @@
                         <p class="text-3xl sm:text-4xl font-bold text-blue-700 tabular-nums" id="reportNetProfit">0.00 €</p>
                         <p class="text-xs font-semibold text-indigo-900 bg-indigo-100/80 border border-indigo-200/80 px-2.5 py-1 rounded-lg mt-2 tabular-nums" id="reportNetProfitAfterIka">Μετά από ΙΚΑ: 0,00 €</p>
                         <p class="text-[11px] text-blue-600/80 mt-1.5 text-center leading-tight">Καθαρός Τζίρος - Έξοδα - Μεροκάματα - Πάγια</p>
+                    </div>
+                </div>
+
+                <!-- 📊 Αναλυτική Εικόνα «Μήνας μέχρι στιγμής» (Πλήρης Διάσπαση Εσόδων, Εξόδων & Παγίων) -->
+                <div id="mtdMonthlyBreakdownPanel" class="mt-6 rounded-2xl border border-slate-200/90 bg-slate-50/70 p-4 sm:p-6 shadow-sm">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-4 pb-3 border-b border-slate-200/80">
+                        <div>
+                            <h3 class="text-base sm:text-lg font-bold text-slate-900">📊 Αναλυτική Εικόνα «Μήνας μέχρι στιγμής»</h3>
+                            <p class="text-xs text-slate-500 mt-0.5">Ξεκάθαρη διάσπαση Τζίρου, Υλικών, Προσωπικού, Λογαριασμών &amp; Παγίων (Σταθερά vs Αναλογικά)</p>
+                        </div>
+                        <span id="mtdRepPeriodBadge" class="text-xs font-bold px-3 py-1 rounded-full bg-white border border-slate-200 text-slate-700 shadow-sm tabular-nums">Ημερολογιακά: 0 / 30 ημ.</span>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5 tabular-nums">
+                        <!-- 1. Τζίρος μέχρι στιγμής -->
+                        <div class="bg-white rounded-xl border border-emerald-200/80 p-4 shadow-sm flex flex-col justify-between">
+                            <div>
+                                <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-700 mb-1">1. Τζίρος μέχρι στιγμής</p>
+                                <p id="mtdRepGrossRev" class="text-2xl font-bold text-slate-900">0,00 €</p>
+                                <p class="text-[11px] text-slate-500">Συνολικός (Μικτός)</p>
+                            </div>
+                            <div class="mt-3 pt-2.5 border-t border-slate-100 space-y-1 text-xs">
+                                <div class="flex justify-between"><span class="text-slate-600">Καθαρός (άνευ ΦΠΑ):</span><b id="mtdRepNetRev" class="text-emerald-700">0,00 €</b></div>
+                                <div class="flex justify-between"><span class="text-slate-600">ΦΠΑ Πωλήσεων:</span><span id="mtdRepVat" class="font-semibold text-slate-700">0,00 €</span></div>
+                                <div class="flex justify-between text-[11px] text-slate-500 pt-0.5"><span id="mtdRepPosCash">💳 POS: 0,00 € | 💵 Μετρ.: 0,00 €</span></div>
+                            </div>
+                        </div>
+
+                        <!-- 2. Υλικά / Food Cost -->
+                        <div class="bg-white rounded-xl border border-slate-200/80 p-4 shadow-sm flex flex-col justify-between">
+                            <div>
+                                <div class="flex items-center justify-between gap-2 mb-1">
+                                    <p class="text-[11px] font-bold uppercase tracking-wider text-slate-600">2. Υλικά (Food Cost)</p>
+                                    <span id="mtdRepMaterialsPct" class="text-xs font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200">-%</span>
+                                </div>
+                                <p id="mtdRepMaterialsAmount" class="text-2xl font-bold text-slate-900">0,00 €</p>
+                                <p class="text-[11px] text-slate-500">Πρώτες ύλες &amp; αναλώσιμα</p>
+                            </div>
+                            <div class="mt-3 pt-2.5 border-t border-slate-100 space-y-1 text-xs">
+                                <div class="flex justify-between"><span class="text-slate-600">🍎 Αγαθά (Πρώτες Ύλες):</span><b id="mtdRepAgathoAmount" class="text-slate-800">0,00 €</b></div>
+                                <div class="flex justify-between"><span class="text-slate-600">📦 Υλικά / Αναλώσιμα:</span><b id="mtdRepYlikaAmount" class="text-slate-800">0,00 €</b></div>
+                            </div>
+                        </div>
+
+                        <!-- 3. Έξοδα Προσωπικού -->
+                        <div class="bg-white rounded-xl border border-blue-200/80 p-4 shadow-sm flex flex-col justify-between">
+                            <div>
+                                <p class="text-[11px] font-bold uppercase tracking-wider text-blue-700 mb-1">3. Έξοδα Προσωπικού</p>
+                                <p id="mtdRepPayrollNet" class="text-2xl font-bold text-slate-900">0,00 €</p>
+                                <p class="text-[11px] text-slate-500">Καθαρά Μεροκάματα (καταγεγραμμένα)</p>
+                            </div>
+                            <div class="mt-3 pt-2.5 border-t border-slate-100 space-y-1 text-xs">
+                                <div class="flex justify-between"><span class="text-slate-600">Εκτιμώμενο ΙΚΑ (+35%):</span><b id="mtdRepPayrollIka" class="text-rose-600">0,00 €</b></div>
+                                <div class="flex justify-between"><span class="text-slate-700 font-semibold">Σύνολο Προσωπικού:</span><b id="mtdRepPayrollTotal" class="text-blue-800">0,00 €</b></div>
+                            </div>
+                        </div>
+
+                        <!-- 4. Λογαριασμοί -->
+                        <div class="bg-white rounded-xl border border-orange-200/80 p-4 shadow-sm flex flex-col justify-between">
+                            <div>
+                                <p class="text-[11px] font-bold uppercase tracking-wider text-orange-700 mb-1">4. Λογαριασμοί (ΔΕΚΟ / Τηλ.)</p>
+                                <p id="mtdRepBillsAmount" class="text-2xl font-bold text-slate-900">0,00 €</p>
+                                <p class="text-[11px] text-slate-500">Ρεύμα, νερό, τηλέφωνο/internet, λοιποί</p>
+                            </div>
+                            <div class="mt-3 pt-2.5 border-t border-slate-100 text-[11px] text-orange-800/90 leading-snug" id="mtdRepBillsNote">
+                                Ξεχωριστοί από τα Σταθερά Πάγια (Ενοίκιο/Λογιστής/ΕΦΚΑ) ώστε να μην υπάρχει διπλοχρέωση.
+                            </div>
+                        </div>
+
+                        <!-- 5. Πάγια (Σταθερά 100% vs Ημερολογιακά Αναλογικά) -->
+                        <div class="bg-white rounded-xl border border-amber-200/90 p-4 shadow-sm flex flex-col justify-between">
+                            <div>
+                                <div class="flex items-center justify-between gap-2 mb-1">
+                                    <p class="text-[11px] font-bold uppercase tracking-wider text-amber-800">5. Πάγια (Αναλογικά)</p>
+                                    <span id="mtdRepFixedDaysBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-900 border border-amber-200">0 / 30 ημ.</span>
+                                </div>
+                                <p id="mtdRepFixedProRata" class="text-2xl font-bold text-amber-800">0,00 €</p>
+                                <p class="text-[11px] text-slate-500">Ημερολογιακή αναλογία μέχρι στιγμής</p>
+                            </div>
+                            <div class="mt-3 pt-2.5 border-t border-slate-100 space-y-1 text-xs">
+                                <div class="flex justify-between"><span class="text-slate-700 font-semibold">Σταθερό Μηνιαίο (100%):</span><b id="mtdRepFixedFull" class="text-slate-900">0,00 €</b></div>
+                                <div class="flex justify-between text-[11px] text-slate-500"><span id="mtdRepFixedSplit">Πάγια: 0,00 € + ΕΦΚΑ Ιδ.: 0,00 €</span></div>
+                            </div>
+                        </div>
+
+                        <!-- 6. Συνολικά Έξοδα (Κόστος Λειτουργίας) & Καθαρό Αποτέλεσμα -->
+                        <div class="bg-slate-900 text-white rounded-xl border border-slate-800 p-4 shadow-sm flex flex-col justify-between">
+                            <div>
+                                <p class="text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-1">6. Συνολικά Έξοδα (έως σήμερα)</p>
+                                <p id="mtdRepTotalCostsBeforeIka" class="text-2xl font-bold text-white">0,00 €</p>
+                                <p id="mtdRepTotalCostsWithIka" class="text-[11px] text-amber-300 font-medium mt-0.5">Με +35% ΙΚΑ: 0,00 €</p>
+                            </div>
+                            <div class="mt-3 pt-2.5 border-t border-slate-700/80 space-y-1 text-xs">
+                                <div class="flex justify-between"><span class="text-slate-300">Καθαρό Αποτέλεσμα:</span><b id="mtdRepNetResultBeforeIka" class="text-emerald-400">0,00 €</b></div>
+                                <div class="flex justify-between"><span class="text-slate-300">Μετά από ΙΚΑ (+35%):</span><b id="mtdRepNetResultAfterIka" class="text-emerald-300">0,00 €</b></div>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
@@ -652,8 +839,9 @@
                             <p class="text-[11px] text-amber-700/90 tabular-nums mt-0.5" id="reportVatBreakdownDisplay"></p>
                         </div>
                         <div>
-                            <p class="text-xs uppercase tracking-wider text-amber-800 font-semibold">Εκτιμώμενο ΙΚΑ/ΕΦΚΑ</p>
+                            <p class="text-xs uppercase tracking-wider text-amber-800 font-semibold">Εκτιμώμενο ΙΚΑ Προσωπικού</p>
                             <p class="text-2xl font-bold text-rose-600 tabular-nums mt-0.5" id="reportIkaProvision">0.00 €</p>
+                            <p class="text-[11px] text-amber-700/90 mt-0.5">+35% επί μεροκάματων (ο ΕΦΚΑ ιδιοκτήτη είναι στα Πάγια)</p>
                         </div>
                     </div>
                 </div>
@@ -787,7 +975,9 @@
                             <button type="button" data-quick-desc="Ψωμί / Αρτοσκευάσματα" data-quick-cat="agatho" class="modal-quick-exp-chip text-[11px] font-medium bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 border border-slate-200/90 hover:border-emerald-300 px-2 py-1 rounded-lg transition-colors shadow-sm">🥖 Ψωμί</button>
                             <button type="button" data-quick-desc="Πάγος / Αναλώσιμα" data-quick-cat="ylika" class="modal-quick-exp-chip text-[11px] font-medium bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-800 border border-slate-200/90 hover:border-blue-300 px-2 py-1 rounded-lg transition-colors shadow-sm">🧊 Πάγος</button>
                             <button type="button" data-quick-desc="Συσκευασίες / Χαρτικά" data-quick-cat="ylika" class="modal-quick-exp-chip text-[11px] font-medium bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-800 border border-slate-200/90 hover:border-blue-300 px-2 py-1 rounded-lg transition-colors shadow-sm">📦 Συσκευασίες</button>
-                            <button type="button" data-quick-desc="Λογαριασμός / ΔΕΗ" data-quick-cat="logariasmos" class="modal-quick-exp-chip text-[11px] font-medium bg-white hover:bg-amber-50 text-slate-700 hover:text-amber-800 border border-slate-200/90 hover:border-amber-300 px-2 py-1 rounded-lg transition-colors shadow-sm">⚡ Λογαριασμός</button>
+                            <button type="button" data-quick-desc="Ρεύμα / ΔΕΗ" data-quick-cat="logariasmos" class="modal-quick-exp-chip text-[11px] font-medium bg-white hover:bg-amber-50 text-slate-700 hover:text-amber-800 border border-slate-200/90 hover:border-amber-300 px-2 py-1 rounded-lg transition-colors shadow-sm">⚡ Ρεύμα/ΔΕΗ</button>
+                            <button type="button" data-quick-desc="Νερό / ΕΥΔΑΠ" data-quick-cat="logariasmos" class="modal-quick-exp-chip text-[11px] font-medium bg-white hover:bg-amber-50 text-slate-700 hover:text-amber-800 border border-slate-200/90 hover:border-amber-300 px-2 py-1 rounded-lg transition-colors shadow-sm">💧 Νερό</button>
+                            <button type="button" data-quick-desc="Τηλέφωνο / Internet" data-quick-cat="logariasmos" class="modal-quick-exp-chip text-[11px] font-medium bg-white hover:bg-amber-50 text-slate-700 hover:text-amber-800 border border-slate-200/90 hover:border-amber-300 px-2 py-1 rounded-lg transition-colors shadow-sm">🌐 Internet/Τηλ.</button>
                         </div>
                         <div class="flex flex-wrap items-center gap-2">
                             <input type="text" id="expenseDescInput" placeholder="Περιγραφή (π.χ. Κρέατα, ΔΕΗ)" class="w-full sm:flex-1 px-3 py-2 text-base sm:text-sm bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none min-w-[120px]">
@@ -798,6 +988,7 @@
                             </select>
                             <input type="number" inputmode="decimal" id="expenseAmountInput" placeholder="Ποσό (€)" class="w-28 px-3 py-2 text-base sm:text-sm bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none tabular-nums" min="0" step="0.01">
                         </div>
+                        <p class="text-[10px] text-slate-500 mt-1.5 leading-snug">💡 Οι <b>Λογαριασμοί</b> (Ρεύμα, Νερό, Internet) μετρούν ξεχωριστά από τα Σταθερά Πάγια (Ενοίκιο, Λογιστής, ΕΦΚΑ) — μην τους περνάτε και στις Ρυθμίσεις.</p>
                         <div class="flex items-center justify-between mt-2.5 pt-2 border-t border-slate-200/60">
                             <label class="flex items-center gap-2 text-xs font-medium text-slate-600 whitespace-nowrap cursor-pointer min-h-[36px]">
                                 <input type="checkbox" id="modalExpensePaidFromDrawer" checked class="w-4 h-4 text-primary rounded border-slate-300 focus:ring-primary">
@@ -898,7 +1089,9 @@
                         <button type="button" data-quick-desc="Ψωμί / Αρτοσκευάσματα" data-quick-cat="agatho" class="edit-quick-exp-chip text-[11px] font-medium bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 border border-slate-200/90 hover:border-emerald-300 px-2 py-1 rounded-lg transition-colors shadow-sm">🥖 Ψωμί</button>
                         <button type="button" data-quick-desc="Πάγος / Αναλώσιμα" data-quick-cat="ylika" class="edit-quick-exp-chip text-[11px] font-medium bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-800 border border-slate-200/90 hover:border-blue-300 px-2 py-1 rounded-lg transition-colors shadow-sm">🧊 Πάγος</button>
                         <button type="button" data-quick-desc="Συσκευασίες / Χαρτικά" data-quick-cat="ylika" class="edit-quick-exp-chip text-[11px] font-medium bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-800 border border-slate-200/90 hover:border-blue-300 px-2 py-1 rounded-lg transition-colors shadow-sm">📦 Συσκευασίες</button>
-                        <button type="button" data-quick-desc="Λογαριασμός / ΔΕΗ" data-quick-cat="logariasmos" class="edit-quick-exp-chip text-[11px] font-medium bg-white hover:bg-amber-50 text-slate-700 hover:text-amber-800 border border-slate-200/90 hover:border-amber-300 px-2 py-1 rounded-lg transition-colors shadow-sm">⚡ Λογαριασμός</button>
+                        <button type="button" data-quick-desc="Ρεύμα / ΔΕΗ" data-quick-cat="logariasmos" class="edit-quick-exp-chip text-[11px] font-medium bg-white hover:bg-amber-50 text-slate-700 hover:text-amber-800 border border-slate-200/90 hover:border-amber-300 px-2 py-1 rounded-lg transition-colors shadow-sm">⚡ Ρεύμα/ΔΕΗ</button>
+                        <button type="button" data-quick-desc="Νερό / ΕΥΔΑΠ" data-quick-cat="logariasmos" class="edit-quick-exp-chip text-[11px] font-medium bg-white hover:bg-amber-50 text-slate-700 hover:text-amber-800 border border-slate-200/90 hover:border-amber-300 px-2 py-1 rounded-lg transition-colors shadow-sm">💧 Νερό</button>
+                        <button type="button" data-quick-desc="Τηλέφωνο / Internet" data-quick-cat="logariasmos" class="edit-quick-exp-chip text-[11px] font-medium bg-white hover:bg-amber-50 text-slate-700 hover:text-amber-800 border border-slate-200/90 hover:border-amber-300 px-2 py-1 rounded-lg transition-colors shadow-sm">🌐 Internet/Τηλ.</button>
                     </div>
                     <div class="flex flex-col gap-2 mb-2">
                         <input type="text" id="editExpenseDescInput" placeholder="Περιγραφή (π.χ. Ντομάτες)" class="w-full px-3 py-2 text-base sm:text-sm bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none">
@@ -906,7 +1099,7 @@
                             <select id="editExpenseCategoryInput" class="flex-grow px-2.5 py-2 text-base sm:text-sm bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none">
                                 <option value="agatho">Αγαθό (Πρώτη Ύλη)</option>
                                 <option value="ylika">Υλικά (Συσκευασίες)</option>
-                                <option value="logariasmos">Λογαριασμός/Πάγιο</option>
+                                <option value="logariasmos">Λογαριασμός (Ρεύμα, Νερό, Internet)</option>
                             </select>
                             <input type="number" inputmode="decimal" id="editExpenseAmountInput" placeholder="Ποσό (€)" class="w-28 px-3 py-2 text-base sm:text-sm bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none tabular-nums" min="0" step="0.01">
                             <button type="button" id="addEditExpenseBtn" class="bg-primary hover:bg-blue-700 text-white min-w-[42px] min-h-[42px] sm:min-h-[38px] px-3.5 py-1.5 rounded-xl shadow-sm transition-colors font-bold text-sm flex items-center justify-center">✚</button>
@@ -1050,7 +1243,7 @@
             </div>
             <div class="space-y-4 text-slate-700 text-sm md:text-base leading-relaxed">
                 <ul class="space-y-3 list-disc pl-5">
-                    <li><b>⚙️ Βήμα 1 - Ρυθμίσεις (Μία φορά τον μήνα):</b> Πηγαίνετε στις Ρυθμίσεις και συμπληρώστε τα μηνιαία Πάγια (Ενοίκιο, Ρεύμα), το ΤΕΒΕ/ΕΦΚΑ Ιδιοκτήτη και το μέσο ποσοστό ΦΠΑ. Το σύστημα θα τα σπάσει αυτόματα σε ημερήσιο κόστος!</li>
+                    <li><b>⚙️ Βήμα 1 - Ρυθμίσεις (Μία φορά τον μήνα):</b> Πηγαίνετε στις Ρυθμίσεις και συμπληρώστε τα <b>Σταθερά Μηνιαία Πάγια</b> (Ενοίκιο, Λογιστής κ.λπ.), το ΤΕΒΕ/ΕΦΚΑ Ιδιοκτήτη και το μέσο ποσοστό ΦΠΑ. Το σύστημα τα υπολογίζει αυτόματα ημερολογιακά! <i>(Μην βάζετε Ρεύμα/Νερό/Internet στα Σταθερά Πάγια αν τα περνάτε ως ημερήσιους «Λογαριασμούς», για να αποφεύγεται η διπλοχρέωση.)</i></li>
                     <li><b>📝 Βήμα 2 - Ημερήσιο Ταμείο (Κάθε βράδυ):</b> Περάστε το συνολικό 'Ζ' της ταμειακής, τα μετρητά, και τα έξοδα της ημέρας (Τιμολόγια/Υλικά και Καθαρά Μεροκάματα). ΜΗΝ υπολογίζετε το ΙΚΑ στα μεροκάματα, το κάνει το σύστημα για εσάς.</li>
                     <li><b>📊 Βήμα 3 - Τι να περιμένετε να δείτε:</b> Το 'Καθαρό Κέρδος' που βλέπετε είναι τα πραγματικά σας χρήματα (έχουν αφαιρεθεί τα αναλογικά πάγια της ημέρας).</li>
                     <li><b>🏦 Κουμπαράς Οφειλών:</b> Στη Σύνοψη Μήνα, το σύστημα βάζει στην άκρη το ΦΠΑ και το ΙΚΑ (+35% στα μεροκάματα) για να ξέρετε ακριβώς τι θα ζητήσει ο λογιστής στο τέλος του μήνα.</li>

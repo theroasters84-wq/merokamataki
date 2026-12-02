@@ -2,11 +2,13 @@ import { apiFetchEmployees, apiSaveEmployeesBulk, apiFetchDailyRecords, apiFetch
 import { initAuth } from './auth.js';
 import { appState } from './state.js';
 import { initEmployees, fetchEmployees } from './employees.js';
-import { formatCurrency, formatTimeSlots, showToast } from './utils.js';
+import { initShiftPlanner, loadShiftPlanForCurrentMonth, refreshShiftPlannerView, hasUnsavedShiftPlannerChanges, discardShiftPlannerDraft } from './features/shift-planner.js';
+import { formatCurrency, formatTimeSlots, showToast, computeMonthToDateMetrics } from './utils.js';
 import {
-  installAppBtn, logoutBtn, helpBtn, helpModal, closeHelpModalBtn, closeHelpModalBtnBottom, recordDateEl, posRevenueEl, cashRevenueEl, actualCashEl, drawerStatusEl, foodCostDisplayEl, saveDailyBtn, dashCashierName, dashExpenseDesc, dashExpenseCategory, dashExpenseAmount, dashExpensePaidFromDrawer, addDashExpenseBtn, dashExpensesList, dashTotalExpensesDisplay, employeeListEl, addEmployeeBtn, totalWeeklyCostEl, breakEvenPointEl, dailyOperatingCostEl, dailyBreakEvenPointEl, dailyNetProfitEl, calendarGrid, currentMonthDisplay, prevMonthBtn, nextMonthBtn, dayActionModal, actionExpensesBtn, actionClosureBtn, closeDayActionModalBtn, dayModal, modalDateDisplay, closeModalBtn, tabDashboard, tabMonthlyReport, dashboardView, monthlyReportView, reportMonthDisplay, reportTotalRevenue, reportTotalExpenses, reportAverageFoodCost, reportFixedCosts, reportNetProfit, fetchReportBtn, closeMonthBtn, monthlyRecordsList, clearDataCheckbox, editRecordModal, editModalDateDisplay, editModalPosRevenue, editModalCashRevenue, editModalZReceipt, editModalEmployeesList, closeEditModalBtn, closeEditModalIconBtn, saveEditModalBtn, editModalCashierName, editExpenseDescInput, editExpenseCategoryInput, editExpenseAmountInput, editExpensePaidFromDrawer, addEditExpenseBtn, editModalExpensesList, editModalTotalExpensesDisplay, expenseDescInput, expenseCategoryInput, expenseAmountInput, modalExpensePaidFromDrawer, addExpenseBtn, modalExpensesList, modalTotalExpensesDisplay, posTotal, drawerCash, zReceipt, modalDrawerStatus, saveModalDayBtn, modalCashierName, modalShiftsList, modalShiftsSection, modalRevenueSection, foodCostChartCanvas,
+  installAppBtn, logoutBtn, helpBtn, helpModal, closeHelpModalBtn, closeHelpModalBtnBottom, recordDateEl, posRevenueEl, cashRevenueEl, actualCashEl, drawerStatusEl, foodCostDisplayEl, saveDailyBtn, dashCashierName, dashExpenseDesc, dashExpenseCategory, dashExpenseAmount, dashExpensePaidFromDrawer, addDashExpenseBtn, dashExpensesList, dashTotalExpensesDisplay, employeeListEl, addEmployeeBtn, totalWeeklyCostEl, breakEvenPointEl, dailyOperatingCostEl, dailyBreakEvenPointEl, dailyNetProfitEl, calendarGrid, currentMonthDisplay, prevMonthBtn, nextMonthBtn, dayActionModal, actionExpensesBtn, actionClosureBtn, closeDayActionModalBtn, dayModal, modalDateDisplay, closeModalBtn, tabDashboard, tabShiftPlanner, tabMonthlyReport, dashboardView, shiftPlannerView, monthlyReportView, reportMonthDisplay, reportTotalRevenue, reportTotalExpenses, reportAverageFoodCost, reportFixedCosts, reportNetProfit, fetchReportBtn, closeMonthBtn, monthlyRecordsList, clearDataCheckbox, editRecordModal, editModalDateDisplay, editModalPosRevenue, editModalCashRevenue, editModalZReceipt, editModalEmployeesList, closeEditModalBtn, closeEditModalIconBtn, saveEditModalBtn, editModalCashierName, editExpenseDescInput, editExpenseCategoryInput, editExpenseAmountInput, editExpensePaidFromDrawer, addEditExpenseBtn, editModalExpensesList, editModalTotalExpensesDisplay, expenseDescInput, expenseCategoryInput, expenseAmountInput, modalExpensePaidFromDrawer, addExpenseBtn, modalExpensesList, modalTotalExpensesDisplay, posTotal, drawerCash, zReceipt, modalDrawerStatus, saveModalDayBtn, modalCashierName, modalShiftsList, modalShiftsSection, modalRevenueSection, foodCostChartCanvas,
   refreshChartData, renderCalendar, openDayModal, closeDayModal, updateModalDrawerStatus, updateEditModalBreakdown, updateModalExpensesUI, updateEditExpensesUI, updateDashExpensesUI, updateCalculations, renderMonthlyTable, reportNetRevenueDisplay, reportNetProfitAfterIka, reportVatBreakdownDisplay, dailyNetRevenueDisplayEl, dailyBurnRateDisplayEl, reportForecastProfit, reportVatProvision, reportIkaProvision, renderMonthlyChart, fixedOverheadsInput, ownerInsuranceInput, vatRateInput, saveSettingsBtn, quickImportMonth, quickImportYear, quickImportRev, quickImportExp, quickImportWages, quickImportBtn, reopenMonthBtn, closeMonthOptions, closeMonthDesc
-  , reportAverageDailyRevenue, getRecordDateStr, jumpToTodayBtn, quickAddExpenseBtn, quickCloseShiftBtn
+  , reportAverageDailyRevenue, getRecordDateStr, getEffectiveScheduledStaffForDate, jumpToTodayBtn, quickAddExpenseBtn, quickCloseShiftBtn,
+  dashMtdOpenReportBtn, buildEmployeeFallbackWageMap, renderDashboardMonthToDateCard, renderMonthlyBreakdownPanel
 } from './dom.js';
 const initApp = () => {
 
@@ -286,6 +288,7 @@ const initApp = () => {
             if (response.ok) {
                 const records = await response.json();
                 appState.currentMonthlyRecords = records;
+                await loadShiftPlanForCurrentMonth({ preserveDraftIfDirty: true });
                 renderCalendar();
                 updateCalculations();
                 refreshChartData(records);
@@ -296,29 +299,57 @@ const initApp = () => {
     };
 
     // --- Λογική Tabs ---
-    tabDashboard.addEventListener('click', () => {
-        dashboardView.classList.remove('hidden');
-        monthlyReportView.classList.add('hidden');
-        
-        tabDashboard.classList.add('border-primary', 'text-primary');
-        tabDashboard.classList.remove('border-transparent', 'text-gray-500', 'hover:text-gray-700', 'hover:border-gray-300');
-        
-        tabMonthlyReport.classList.add('border-transparent', 'text-gray-500', 'hover:text-gray-700', 'hover:border-gray-300');
-        tabMonthlyReport.classList.remove('border-primary', 'text-primary');
-    });
+    const setTabActiveStyle = (btn, isActive) => {
+        if (!btn) return;
+        if (isActive) {
+            btn.classList.add('border-primary', 'text-primary');
+            btn.classList.remove('border-transparent', 'text-gray-500', 'hover:text-gray-700', 'hover:border-gray-300');
+        } else {
+            btn.classList.add('border-transparent', 'text-gray-500', 'hover:text-gray-700', 'hover:border-gray-300');
+            btn.classList.remove('border-primary', 'text-primary');
+        }
+    };
 
-    tabMonthlyReport.addEventListener('click', () => {
-        monthlyReportView.classList.remove('hidden');
-        dashboardView.classList.add('hidden');
-        
-        tabMonthlyReport.classList.add('border-primary', 'text-primary');
-        tabMonthlyReport.classList.remove('border-transparent', 'text-gray-500', 'hover:text-gray-700', 'hover:border-gray-300');
-        
-        tabDashboard.classList.add('border-transparent', 'text-gray-500', 'hover:text-gray-700', 'hover:border-gray-300');
-        tabDashboard.classList.remove('border-primary', 'text-primary');
+    const confirmLeaveUnsavedShiftPlanner = () => {
+        if (!hasUnsavedShiftPlannerChanges()) return true;
+        const shouldDiscard = confirm('Έχετε μη αποθηκευμένες δοκιμές στον Πίνακα Βαρδιών.\nΑν συνεχίσετε χωρίς «OK / Αποθήκευση», οι δοκιμές θα ακυρωθούν. Συνέχεια;');
+        if (shouldDiscard) {
+            discardShiftPlannerDraft();
+        }
+        return shouldDiscard;
+    };
 
-        fetchMonthlyReport();
-    });
+    const switchMainTab = (target) => {
+        if (shiftPlannerView && !shiftPlannerView.classList.contains('hidden') && target !== 'shiftPlanner') {
+            if (!confirmLeaveUnsavedShiftPlanner()) return;
+        }
+
+        if (dashboardView) dashboardView.classList.toggle('hidden', target !== 'dashboard');
+        if (shiftPlannerView) shiftPlannerView.classList.toggle('hidden', target !== 'shiftPlanner');
+        if (monthlyReportView) monthlyReportView.classList.toggle('hidden', target !== 'monthlyReport');
+
+        setTabActiveStyle(tabDashboard, target === 'dashboard');
+        setTabActiveStyle(tabShiftPlanner, target === 'shiftPlanner');
+        setTabActiveStyle(tabMonthlyReport, target === 'monthlyReport');
+
+        if (target === 'shiftPlanner') {
+            refreshShiftPlannerView();
+        } else if (target === 'monthlyReport') {
+            fetchMonthlyReport();
+        }
+    };
+
+    tabDashboard.addEventListener('click', () => switchMainTab('dashboard'));
+
+    if (tabShiftPlanner) {
+        tabShiftPlanner.addEventListener('click', () => switchMainTab('shiftPlanner'));
+    }
+
+    tabMonthlyReport.addEventListener('click', () => switchMainTab('monthlyReport'));
+
+    if (dashMtdOpenReportBtn) {
+        dashMtdOpenReportBtn.addEventListener('click', () => switchMainTab('monthlyReport'));
+    }
 
     const fetchMonthlyReport = async () => {
         const month = appState.currentDate.getMonth() + 1; // 1-12
@@ -338,102 +369,48 @@ const initApp = () => {
                 console.error('Failed to fetch daily records');
             }
 
-            // Υπολογισμός πραγματικού κόστους προσωπικού ΒΑΣΕΙ των καταγεγραμμένων ημερών
-            const wageMap = {};
-            const employeeRows = employeeListEl.querySelectorAll('.employee-row');
-            employeeRows.forEach(row => {
-                const name = row.querySelector('.name-input').value.trim();
-                const rate = parseFloat(row.querySelector('.rate-input').value) || 0;
-                let fallbackHours = 8;
-                const firstChecked = row.querySelector('.day-checkbox:checked');
-                if (firstChecked) {
-                    const dayWrapper = row.querySelector(`.day-wrapper[data-day="${firstChecked.dataset.day}"]`);
-                    if (dayWrapper) fallbackHours = parseFloat(dayWrapper.querySelector('.hours-input-day').value) || 0;
-                }
-                if (name) wageMap[name] = rate * fallbackHours;
-            });
+            // Υπολογισμός fallback ημερομισθίων προσωπικού (για παλιές string εγγραφές)
+            const wageMap = buildEmployeeFallbackWageMap();
 
             const response = await apiFetchMonthlyReport(month, year);
             if (response.ok) {
                 const data = await response.json();
                 appState.currentReportData = data;
-                
-                const totalRev = parseFloat(data.total_revenue) || 0;
-                const totalExp = parseFloat(data.total_expenses) || 0;
-                const isClosedMonth = data.fixed_costs !== undefined;
-                const fixedCosts = isClosedMonth ? parseFloat(data.fixed_costs) : appState.MONTHLY_FIXED_COSTS;
-                const netTotalRev = totalRev / (1 + appState.AVERAGE_VAT_RATE);
+                appState.currentReportMeta = { year, month };
+
+                const metrics = computeMonthToDateMetrics({
+                    year,
+                    month,
+                    records,
+                    reportData: data,
+                    wageMap,
+                    vatRate: appState.AVERAGE_VAT_RATE,
+                    laborBurdenRate: appState.LABOR_BURDEN_RATE,
+                    monthlyOverheads: appState.MONTHLY_OVERHEADS,
+                    monthlyOwnerInsurance: appState.MONTHLY_OWNER_INSURANCE
+                });
+
+                const totalRev = metrics.grossRevenue;
+                const totalExp = metrics.dailyExpensesTotal;
+                const isClosedMonth = metrics.isClosedMonth;
+                const netTotalRev = metrics.netRevenue;
+                const salesVat = metrics.salesVat;
+                const expensesVat = metrics.expensesVat;
+                const monthlyVatProvision = metrics.vatProvision;
+                const monthlyIkaProvision = metrics.payrollIka;
+                const proRataFixedCosts = metrics.proRataFixedCosts;
+                const finalNetProfit = metrics.netProfitBeforeIka;
                 
                 if (reportNetRevenueDisplay) {
                     reportNetRevenueDisplay.textContent = `Καθαρός Τζίρος (άνευ ΦΠΑ): ${formatCurrency(netTotalRev)}`;
                 }
-                
-                let actualMonthlyPayroll = 0;
-                const workedByDate = {};
-                records.forEach(record => {
-                    const dateStr = getRecordDateStr(record.date) || record.date;
-                    if (!workedByDate[dateStr]) workedByDate[dateStr] = new Set();
-                    let worked = [];
-                    try { worked = typeof record.worked_employees === 'string' ? JSON.parse(record.worked_employees) : record.worked_employees || []; } catch(e) {}
-                    worked.forEach(emp => {
-                        let empId = typeof emp === 'string' ? emp : emp.staff_id;
-                        let wage = typeof emp === 'string' ? (wageMap[emp] || 0) : (parseFloat(emp.total_cost) || 0);
-                        if (typeof emp === 'object' && emp !== null) {
-                            actualMonthlyPayroll += wage;
-                            workedByDate[dateStr].add(empId);
-                        } else if (!workedByDate[dateStr].has(empId)) {
-                            actualMonthlyPayroll += wage;
-                            workedByDate[dateStr].add(empId);
-                        }
-                    });
-                });
 
-                // Υπολογισμός Προβλέψεων Οφειλών (Κουμπαράς)
-                // Αφαιρούμε τον εκτιμώμενο ΦΠΑ των εξόδων από τον ΦΠΑ των πωλήσεων
-                const salesVat = totalRev - netTotalRev;
-                const netTotalExp = totalExp / (1 + appState.AVERAGE_VAT_RATE);
-                const expensesVat = totalExp - netTotalExp;
-                const monthlyVatProvision = Math.max(0, salesVat - expensesVat);
-                const monthlyIkaProvision = actualMonthlyPayroll * 0.35;
-
-                const daysInMonth = new Date(year, month, 0).getDate() || 30;
-                let finalNetProfit;
-                let proRataFixedCosts;
-                let activeDays = 1;
-
-                if (isClosedMonth) {
-                    proRataFixedCosts = fixedCosts;
-                    finalNetProfit = parseFloat(data.net_profit);
-                } else {
-                    // Υπολογισμός Αναλογικών Παγίων με βάση τις πραγματικές ημέρες του μήνα
-                    const uniqueDaysRecorded = new Set(records.map(r => getRecordDateStr(r.date)).filter(Boolean)).size;
-                    activeDays = uniqueDaysRecorded > 0 ? uniqueDaysRecorded : 1;
-                    proRataFixedCosts = (fixedCosts / daysInMonth) * activeDays;
-                    finalNetProfit = netTotalRev - totalExp - actualMonthlyPayroll - proRataFixedCosts;
-                }
-
-                // Υπολογισμός Μέσου Ημερήσιου Τζίρου
-                const uniqueDaysForAvg = new Set(records.map(r => getRecordDateStr(r.date)).filter(Boolean)).size;
-                const daysDivisor = uniqueDaysForAvg > 0 ? uniqueDaysForAvg : (isClosedMonth ? daysInMonth : 1);
-                const averageDailyRevenue = daysDivisor > 0 ? totalRev / daysDivisor : 0;
+                // Μέσος Ημερήσιος Τζίρος (βάσει ημερών με καταγεγραμμένο ταμείο)
                 if (reportAverageDailyRevenue) {
-                    reportAverageDailyRevenue.textContent = formatCurrency(averageDailyRevenue);
+                    reportAverageDailyRevenue.textContent = formatCurrency(metrics.averageDailyRevenue);
                 }
 
-                // AI Forecast Module
-                const calculateMonthProjection = () => {
-                    const avgDailyNetRev = netTotalRev / activeDays;
-                    const avgDailyExp = (totalExp + actualMonthlyPayroll) / activeDays;
-                    const forecastProfit = (avgDailyNetRev * daysInMonth) - (avgDailyExp * daysInMonth) - fixedCosts;
-                    
-                    if (reportForecastProfit) {
-                        reportForecastProfit.textContent = formatCurrency(forecastProfit);
-                        if (forecastProfit > 0) reportForecastProfit.className = 'text-4xl font-bold text-green-600 mt-4 md:mt-0';
-                        else if (forecastProfit < 0) reportForecastProfit.className = 'text-4xl font-bold text-red-600 mt-4 md:mt-0';
-                        else reportForecastProfit.className = 'text-4xl font-bold text-gray-700 mt-4 md:mt-0';
-                    }
-                };
-                
+                // Πρόβλεψη Τέλους Μήνα vs Κλεισμένος Μήνας
                 if (isClosedMonth) {
                     if (reportForecastProfit) {
                         reportForecastProfit.textContent = formatCurrency(finalNetProfit);
@@ -454,8 +431,12 @@ const initApp = () => {
                         const subEl = reportForecastProfit.previousElementSibling?.querySelector('p.normal-case');
                         if (titleEl) titleEl.textContent = '🔮 Πρόβλεψη Τέλους Μήνα';
                         if (subEl) subEl.textContent = 'Εκτιμώμενο Κέρδος με βάση τον μέσο όρο των ημερών που έχουν καταγραφεί.';
+                        const forecastProfit = metrics.forecastProfit;
+                        reportForecastProfit.textContent = formatCurrency(forecastProfit);
+                        if (forecastProfit > 0) reportForecastProfit.className = 'text-4xl font-bold text-green-600 mt-4 md:mt-0';
+                        else if (forecastProfit < 0) reportForecastProfit.className = 'text-4xl font-bold text-red-600 mt-4 md:mt-0';
+                        else reportForecastProfit.className = 'text-4xl font-bold text-gray-700 mt-4 md:mt-0';
                     }
-                    calculateMonthProjection();
                     
                     if (closeMonthBtn) closeMonthBtn.classList.remove('hidden');
                     if (closeMonthOptions) closeMonthOptions.classList.remove('hidden');
@@ -463,35 +444,12 @@ const initApp = () => {
                     if (closeMonthDesc) closeMonthDesc.textContent = 'Αποθηκεύει τα τρέχοντα αποτελέσματα μόνιμα στη βάση δεδομένων.';
                 }
 
-                // Υπολογισμός Κυλιόμενου Food Cost Μήνα ΜΟΝΟ με Αγαθά (Πρώτες Ύλες)
-                let monthlyAgatho = 0;
-                records.forEach(record => {
-                    const rev = parseFloat(record.daily_revenue) || 0;
-                    let dailyAgatho = 0;
-                    try {
-                        const expenses = typeof record.detailed_expenses === 'string' ? JSON.parse(record.detailed_expenses) : (record.detailed_expenses || []);
-                        if (expenses && expenses.length > 0) {
-                            expenses.forEach(exp => {
-                                if (exp.category === 'agatho' || exp.category === 'materials' || exp.category === 'ylika') {
-                                    dailyAgatho += parseFloat(exp.amount) || 0;
-                                }
-                            });
-                        } else {
-                            const fc = parseFloat(record.food_cost_percentage) || 0;
-                            dailyAgatho = (fc * rev) / 100;
-                        }
-                    } catch(e) {
-                        const fc = parseFloat(record.food_cost_percentage) || 0;
-                        dailyAgatho = (fc * rev) / 100;
-                    }
-                    monthlyAgatho += dailyAgatho;
-                });
-                
+                // Food Cost Μήνα (Υλικά / Καθαρό Τζίρο)
                 if (records.length === 0 && isClosedMonth) {
                     reportAverageFoodCost.textContent = 'N/A';
                     reportAverageFoodCost.className = 'text-4xl font-bold text-gray-400';
                 } else {
-                    const avgFoodCost = netTotalRev > 0 ? (monthlyAgatho / netTotalRev) * 100 : 0;
+                    const avgFoodCost = metrics.foodCostPct;
                     reportAverageFoodCost.textContent = netTotalRev > 0 ? avgFoodCost.toFixed(1) + '%' : '-%';
                     reportAverageFoodCost.className = 'text-4xl font-bold';
                     if (netTotalRev > 0) {
@@ -509,7 +467,7 @@ const initApp = () => {
                 reportNetProfit.textContent = formatCurrency(finalNetProfit);
 
                 if (reportNetProfitAfterIka) {
-                    const netAfterIka = finalNetProfit - monthlyIkaProvision;
+                    const netAfterIka = metrics.netProfitAfterIka;
                     reportNetProfitAfterIka.textContent = `Μετά από ΙΚΑ: ${formatCurrency(netAfterIka)}`;
                     reportNetProfitAfterIka.className = netAfterIka >= 0
                         ? 'text-xs font-semibold text-indigo-900 bg-indigo-100/80 border border-indigo-200/80 px-2.5 py-1 rounded-lg mt-2 tabular-nums'
@@ -530,13 +488,17 @@ const initApp = () => {
                 } else {
                     reportNetProfit.className = 'text-4xl font-bold text-gray-700';
                 }
+
+                // Ενημέρωση Αναλυτικού Panel «Μήνας μέχρι στιγμής» & συγχρονισμός Dashboard κάρτας
+                renderMonthlyBreakdownPanel(metrics);
+                renderDashboardMonthToDateCard();
             } else {
                 console.error('Failed to fetch monthly report');
             }
             
-                renderMonthlyTable(records, wageMap);
-                renderMonthlyChart(records, wageMap);
-                refreshChartData(records);
+            renderMonthlyTable(records, wageMap);
+            renderMonthlyChart(records, wageMap);
+            refreshChartData(records);
         } catch (error) {
             console.error('Error fetching monthly report:', error);
         }
@@ -1199,6 +1161,7 @@ const initApp = () => {
 
     // Event Listeners Ημερολογίου
     prevMonthBtn.addEventListener('click', () => {
+        if (!confirmLeaveUnsavedShiftPlanner()) return;
         appState.currentDate.setMonth(appState.currentDate.getMonth() - 1);
         renderCalendar();
         fetchDashboardData();
@@ -1208,6 +1171,7 @@ const initApp = () => {
     });
 
     nextMonthBtn.addEventListener('click', () => {
+        if (!confirmLeaveUnsavedShiftPlanner()) return;
         appState.currentDate.setMonth(appState.currentDate.getMonth() + 1);
         renderCalendar();
         fetchDashboardData();
@@ -1336,51 +1300,31 @@ const initApp = () => {
         });
 
         const dateStr = recordDateEl.value || new Date().toISOString().split('T')[0];
-        const dayOfWeek = new Date(dateStr).getDay();
+        const [dY, dM, dD] = dateStr.split('-').map(Number);
         const workedEmployees = [];
         let totalWages = 0;
-        
-        employeeListEl.querySelectorAll('.employee-row').forEach(row => {
-            const checkbox = row.querySelector(`.day-checkbox[data-day="${dayOfWeek}"]`);
-            if (checkbox && checkbox.checked) {
-                const name = row.querySelector('.name-input').value.trim();
-                if (name) {
-                    const rate = parseFloat(row.querySelector('.rate-input').value) || 0;
-                    
-                    const dayWrapper = row.querySelector(`.day-wrapper[data-day="${dayOfWeek}"]`);
-                    const fallbackHours = dayWrapper ? (parseFloat(dayWrapper.querySelector('.hours-input-day').value) || 0) : 0;
-                    const shiftType = dayWrapper ? dayWrapper.querySelector('.shift-input-day').value : 'morning';
 
-                    const panel = row.querySelector(`.time-range-panel-day[data-day="${dayOfWeek}"]`);
-                    let time_from = '';
-                    let time_to = '';
-                    let time_from_2 = '';
-                    let time_to_2 = '';
-                    if (panel) {
-                        time_from = panel.querySelector('.time-from-day').value;
-                        time_to = panel.querySelector('.time-to-day').value;
-                        time_from_2 = panel.querySelector('.time-from-day-2').value;
-                        time_to_2 = panel.querySelector('.time-to-day-2').value;
-                    }
-                    
-                    const hours = fallbackHours;
-                    const wage = rate * hours;
-                    totalWages += wage;
+        const effectiveDashStaff = getEffectiveScheduledStaffForDate(dY, dM - 1, dD);
+        effectiveDashStaff.forEach(emp => {
+            const name = emp.name;
+            if (!name) return;
+            const rate = parseFloat(emp.rate) || 0;
+            const hours = parseFloat(emp.hours) || 0;
+            const wage = rate * hours;
+            totalWages += wage;
 
-                    workedEmployees.push({
-                        staff_id: name,
-                        hours_worked: hours,
-                        shift_type: shiftType,
-                        total_cost: wage,
-                        time_from,
-                        time_to,
-                        time_from_2,
-                        time_to_2,
-                        time_slots: [],
-                        paid_from_drawer: true
-                    });
-                }
-            }
+            workedEmployees.push({
+                staff_id: name,
+                hours_worked: hours,
+                shift_type: emp.shift || 'morning',
+                total_cost: wage,
+                time_from: emp.time_from || '',
+                time_to: emp.time_to || '',
+                time_from_2: emp.time_from_2 || '',
+                time_to_2: emp.time_to_2 || '',
+                time_slots: [],
+                paid_from_drawer: true
+            });
         });
 
         const actualTotalRevenue = posRev + cashRev + drawerExpenses + totalWages;
@@ -1548,7 +1492,28 @@ const initApp = () => {
         console.log('Η εφαρμογή εγκαταστάθηκε επιτυχώς!');
     });
 
-    initEmployees(updateCalculations, renderCalendar);
+    initShiftPlanner({
+        containerEl: shiftPlannerView,
+        onPlanSaved: () => {
+            renderCalendar();
+            updateCalculations();
+        }
+    });
+
+    initEmployees(
+        () => {
+            updateCalculations();
+            if (shiftPlannerView && !shiftPlannerView.classList.contains('hidden')) {
+                refreshShiftPlannerView();
+            }
+        },
+        () => {
+            renderCalendar();
+            if (shiftPlannerView && !shiftPlannerView.classList.contains('hidden')) {
+                refreshShiftPlannerView();
+            }
+        }
+    );
     // Εκκίνηση Εφαρμογής - Έλεγχος Auth αντί για άμεσο φόρτωμα
     checkAuth();
 };

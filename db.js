@@ -137,6 +137,23 @@ const initDB = async () => {
       );
     `);
 
+    // Πίνακας Μηνιαίου Πλάνου Βαρδιών & Στόχου Μισθοδοσίας (αποθηκεύει overrides ανά ημερομηνία χωρίς να αλλοιώνει βασικό πρόγραμμα ή κλεισμένα ταμεία)
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS monthly_shift_plans (
+        id SERIAL PRIMARY KEY,
+        store_id INTEGER NOT NULL DEFAULT 1,
+        year INTEGER NOT NULL,
+        month INTEGER NOT NULL,
+        monthly_target DECIMAL(10, 2) DEFAULT 0,
+        include_ika BOOLEAN DEFAULT FALSE,
+        overrides JSONB NOT NULL DEFAULT '{}'::jsonb,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (store_id, year, month)
+      );
+    `);
+    await pool.query(`ALTER TABLE monthly_shift_plans ADD COLUMN IF NOT EXISTS include_ika BOOLEAN DEFAULT FALSE;`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS idx_monthly_shift_plans_store_ym ON monthly_shift_plans(store_id, year, month);`);
+
     console.log('Database tables initialized successfully');
   } catch (error) {
     console.error('Error initializing database tables:', error);

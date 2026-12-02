@@ -133,3 +133,269 @@ export const showDetailsModal = (title, contentText) => {
     modal.querySelector('#detailsInfoModalBody').textContent = contentText;
     modal.classList.remove('hidden');
 };
+
+// Κανονικοποίηση ημερομηνίας εγγραφής σε YYYY-MM-DD (τοπική ζώνη ώρας)
+export const normalizeRecordDateStr = (dateVal) => {
+    if (!dateVal) return '';
+    if (typeof dateVal === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateVal.trim())) {
+        return dateVal.trim();
+    }
+    const d = new Date(dateVal);
+    if (isNaN(d.getTime())) {
+        return typeof dateVal === 'string' ? dateVal.substring(0, 10) : '';
+    }
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+
+// Ενιαίος Υπολογισμός Μετρικών «Μήνα μέχρι στιγμής» (Single Source of Truth για Dashboard & Μηνιαία Αναφορά)
+export const computeMonthToDateMetrics = ({
+    year,
+    month, // 1-12
+    records = [],
+    reportData = null,
+    wageMap = {},
+    vatRate = 0.13,
+    laborBurdenRate = 1.35,
+    monthlyOverheads = 0,
+    monthlyOwnerInsurance = 0,
+    now = new Date()
+} = {}) => {
+    const safeYear = Number(year) || now.getFullYear();
+    const safeMonth = Number(month) || (now.getMonth() + 1);
+    const daysInMonth = new Date(safeYear, safeMonth, 0).getDate() || 30;
+    const safeVatRate = Number.isFinite(Number(vatRate)) && Number(vatRate) >= 0 ? Number(vatRate) : 0.13;
+    const safeLaborBurdenRate = Number.isFinite(Number(laborBurdenRate)) && Number(laborBurdenRate) >= 1 ? Number(laborBurdenRate) : 1.35;
+    const ikaRate = Math.round(Math.max(0, safeLaborBurdenRate - 1) * 10000) / 10000;
+
+    const safeRecords = Array.isArray(records) ? records : [];
+    const hasRecords = safeRecords.length > 0;
+    const isClosedMonth = Boolean(reportData && reportData.fixed_costs !== undefined && reportData.fixed_costs !== null);
+    const hasDetailedBreakdown = hasRecords;
+
+    let sumGrossRev = 0;
+    let sumPosRev = 0;
+    let sumCashRev = 0;
+    let sumDailyExpenses = 0;
+    let agathoCost = 0;
+    let ylikaCost = 0;
+    let billsCost = 0;
+    let payrollNet = 0;
+
+    const uniqueRecordedDates = new Set();
+    const revenueDates = new Set();
+    const workedByDate = {};
+    let maxRecordedDay = 0;
+
+    safeRecords.forEach(record => {
+        const recRev = parseFloat(record.daily_revenue) || 0;
+        const recPos = parseFloat(record.pos_revenue) || 0;
+        const recCash = parseFloat(record.cash_revenue) || 0;
+        const recExp = parseFloat(record.total_expenses) || 0;
+
+        sumGrossRev += recRev;
+        sumPosRev += recPos;
+        sumCashRev += recCash;
+        sumDailyExpenses += recExp;
+
+        const dateStr = normalizeRecordDateStr(record.date) || String(record.date || '');
+        if (dateStr) {
+            uniqueRecordedDates.add(dateStr);
+            if (recRev > 0) revenueDates.add(dateStr);
+            if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+                const dayNum = parseInt(dateStr.slice(8, 10), 10);
+                if (dayNum > maxRecordedDay && dayNum <= daysInMonth) {
+                    maxRecordedDay = dayNum;
+                }
+            }
+        }
+
+        // Διαχωρισμός Εξόδων: Υλικά (Αγαθά + Αναλώσιμα/Υλικά) vs Λογαριασμοί (Ρεύμα, Νερό, Internet κ.λπ.)
+        let expensesList = [];
+        try {
+            expensesList = typeof record.detailed_expenses === 'string'
+                ? JSON.parse(record.detailed_expenses)
+                : (record.detailed_expenses || []);
+        } catch (e) {
+            expensesList = [];
+        }
+
+        if (Array.isArray(expensesList) && expensesList.length > 0) {
+            expensesList.forEach(exp => {
+                const amt = parseFloat(exp?.amount) || 0;
+                const cat = exp?.category;
+                if (cat === 'agatho' || cat === 'materials') {
+                    agathoCost += amt;
+                } else if (cat === 'ylika') {
+                    ylikaCost += amt;
+                } else {
+                    billsCost += amt;
+                }
+            });
+        } else if (recExp > 0 || (parseFloat(record.food_cost_percentage) || 0) > 0) {
+            const fc = parseFloat(record.food_cost_percentage) || 0;
+            const recNetRev = recRev / (1 + safeVatRate);
+            const estMaterials = fc > 0
+                ? (recExp > 0 ? Math.min(recExp, (fc * recNetRev) / 100) : ((fc * recNetRev) / 100))
+                : 0;
+            agathoCost += estMaterials;
+            if (recExp > estMaterials) {
+                billsCost += (recExp - estMaterials);
+            }
+        }
+
+        // Υπολογισμός πραγματικών μεροκάματων από worked_employees
+        const dateKey = dateStr || '__unknown__';
+        if (!workedByDate[dateKey]) workedByDate[dateKey] = new Set();
+        let worked = [];
+        try {
+            worked = typeof record.worked_employees === 'string'
+                ? JSON.parse(record.worked_employees)
+                : (record.worked_employees || []);
+        } catch (e) {
+            worked = [];
+        }
+        if (Array.isArray(worked)) {
+            worked.forEach(emp => {
+                const empId = typeof emp === 'string' ? emp : emp?.staff_id;
+                const wage = typeof emp === 'string' ? (wageMap[emp] || 0) : (parseFloat(emp?.total_cost) || 0);
+                if (typeof emp === 'object' && emp !== null) {
+                    payrollNet += wage;
+                    if (empId) workedByDate[dateKey].add(empId);
+                } else if (empId && !workedByDate[dateKey].has(empId)) {
+                    payrollNet += wage;
+                    workedByDate[dateKey].add(empId);
+                }
+            });
+        }
+    });
+
+    const grossRevenue = (reportData && reportData.total_revenue !== undefined && reportData.total_revenue !== null)
+        ? (parseFloat(reportData.total_revenue) || 0)
+        : sumGrossRev;
+    const dailyExpensesTotal = (reportData && reportData.total_expenses !== undefined && reportData.total_expenses !== null)
+        ? (parseFloat(reportData.total_expenses) || 0)
+        : sumDailyExpenses;
+
+    const netRevenue = grossRevenue / (1 + safeVatRate);
+    const salesVat = grossRevenue - netRevenue;
+    const netExpenses = dailyExpensesTotal / (1 + safeVatRate);
+    const expensesVat = dailyExpensesTotal - netExpenses;
+    const vatProvision = Math.max(0, salesVat - expensesVat);
+
+    const materialsCost = agathoCost + ylikaCost;
+    const foodCostPct = netRevenue > 0 ? (materialsCost / netRevenue) * 100 : 0;
+
+    const payrollIka = payrollNet * ikaRate;
+    const payrollTotalWithIka = payrollNet + payrollIka;
+
+    // Σταθερά Μηνιαία Πάγια (100%) vs Ημερολογιακά Αναλογικά Πάγια μέχρι στιγμής
+    const fixedOverheads = parseFloat(monthlyOverheads) || 0;
+    const ownerInsurance = parseFloat(monthlyOwnerInsurance) || 0;
+    const settingsFixedTotal = fixedOverheads + ownerInsurance;
+    const monthlyFixedTotal = isClosedMonth ? (parseFloat(reportData.fixed_costs) || 0) : settingsFixedTotal;
+    const dailyBurnRate = daysInMonth > 0 ? (monthlyFixedTotal / daysInMonth) : 0;
+
+    let elapsedCalendarDays = 0;
+    let fixedDaysMode = 'empty'; // 'closed' | 'empty' | 'current' | 'past' | 'future'
+
+    if (isClosedMonth) {
+        elapsedCalendarDays = daysInMonth;
+        fixedDaysMode = 'closed';
+    } else if (!hasRecords) {
+        // Άδειος μήνας: 0 ημέρες και 0 € αναλογικά πάγια (ποτέ τυχαία χρέωση 1 ημέρας)
+        elapsedCalendarDays = 0;
+        fixedDaysMode = 'empty';
+    } else {
+        const curYear = now.getFullYear();
+        const curMonth = now.getMonth() + 1;
+        if (safeYear === curYear && safeMonth === curMonth) {
+            elapsedCalendarDays = Math.min(daysInMonth, now.getDate());
+            fixedDaysMode = 'current';
+        } else if (safeYear < curYear || (safeYear === curYear && safeMonth < curMonth)) {
+            elapsedCalendarDays = daysInMonth;
+            fixedDaysMode = 'past';
+        } else {
+            elapsedCalendarDays = maxRecordedDay > 0 ? Math.min(daysInMonth, maxRecordedDay) : 0;
+            fixedDaysMode = 'future';
+        }
+    }
+
+    const proRataFixedCosts = isClosedMonth ? monthlyFixedTotal : (dailyBurnRate * elapsedCalendarDays);
+
+    // Συνολικά Έξοδα / Κόστος Λειτουργίας μέχρι στιγμής & Καθαρό Αποτέλεσμα
+    const totalOperatingCostsBeforeIka = dailyExpensesTotal + payrollNet + proRataFixedCosts;
+    const totalOperatingCostsWithIka = totalOperatingCostsBeforeIka + payrollIka;
+
+    const netProfitBeforeIka = isClosedMonth
+        ? (parseFloat(reportData.net_profit) || 0)
+        : (netRevenue - totalOperatingCostsBeforeIka);
+    const netProfitAfterIka = netProfitBeforeIka - payrollIka;
+
+    // Ημέρες καταγραφής για Μέσο Ημερήσιο Τζίρο & Πρόβλεψη Τέλους Μήνα
+    const recordedDaysWithRevenue = revenueDates.size;
+    const uniqueRecordedDays = uniqueRecordedDates.size;
+    const tradingDays = recordedDaysWithRevenue > 0 ? recordedDaysWithRevenue : uniqueRecordedDays;
+    const averageDailyRevenue = tradingDays > 0
+        ? (grossRevenue / tradingDays)
+        : (isClosedMonth && daysInMonth > 0 ? (grossRevenue / daysInMonth) : 0);
+
+    let forecastProfit = 0;
+    if (isClosedMonth) {
+        forecastProfit = netProfitBeforeIka;
+    } else if (hasRecords && tradingDays > 0) {
+        const avgDailyNetRev = netRevenue / tradingDays;
+        const avgDailyVarCost = (dailyExpensesTotal + payrollNet) / tradingDays;
+        forecastProfit = (avgDailyNetRev * daysInMonth) - (avgDailyVarCost * daysInMonth) - monthlyFixedTotal;
+    }
+
+    return {
+        year: safeYear,
+        month: safeMonth,
+        daysInMonth,
+        hasRecords,
+        isClosedMonth,
+        hasDetailedBreakdown,
+        // Τζίρος
+        grossRevenue,
+        netRevenue,
+        salesVat,
+        posRevenue: sumPosRev,
+        cashRevenue: sumCashRev,
+        vatRate: safeVatRate,
+        // Έξοδα (Υλικά & Λογαριασμοί)
+        dailyExpensesTotal,
+        agathoCost,
+        ylikaCost,
+        materialsCost,
+        billsCost,
+        foodCostPct,
+        netExpenses,
+        expensesVat,
+        vatProvision,
+        // Προσωπικό
+        payrollNet,
+        payrollIka,
+        payrollTotalWithIka,
+        ikaRate,
+        // Πάγια
+        fixedOverheads,
+        ownerInsurance,
+        monthlyFixedTotal,
+        dailyBurnRate,
+        elapsedCalendarDays,
+        fixedDaysMode,
+        proRataFixedCosts,
+        // Σύνολα Κόστους & Καθαρό Αποτέλεσμα
+        totalOperatingCostsBeforeIka,
+        totalOperatingCostsWithIka,
+        netProfitBeforeIka,
+        netProfitAfterIka,
+        // Στατιστικά & Πρόβλεψη
+        recordedDaysWithRevenue,
+        uniqueRecordedDays,
+        tradingDays,
+        averageDailyRevenue,
+        forecastProfit
+    };
+};

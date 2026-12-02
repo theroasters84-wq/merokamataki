@@ -901,6 +901,192 @@ app.post('/api/employees/bulk', authenticateToken, async (req, res) => {
   }
 });
 
+// --- Endpoints Μηνιαίου Πλάνου Βαρδιών & Στόχου Μισθοδοσίας ---
+const sanitizeShiftPlanOverrides = (rawOverrides, year, month) => {
+  if (rawOverrides === undefined || rawOverrides === null) return {};
+  if (typeof rawOverrides !== 'object' || Array.isArray(rawOverrides)) {
+    return null;
+  }
+
+  const ymPrefix = `${year}-${String(month).padStart(2, '0')}-`;
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const allowedShifts = new Set(['morning', 'night', 'split']);
+  const timePattern = /^(\d{2}:\d{2})?$/;
+  const cleanOverrides = {};
+
+  for (const [dateKey, dayEntries] of Object.entries(rawOverrides)) {
+    if (typeof dateKey !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || !dateKey.startsWith(ymPrefix)) {
+      return null;
+    }
+    const dayNum = parseInt(dateKey.slice(8, 10), 10);
+    if (!Number.isInteger(dayNum) || dayNum < 1 || dayNum > daysInMonth) {
+      return null;
+    }
+    if (!dayEntries || typeof dayEntries !== 'object' || Array.isArray(dayEntries)) {
+      return null;
+    }
+
+    const cleanDay = {};
+    for (const [empNameRaw, entry] of Object.entries(dayEntries)) {
+      const empName = typeof empNameRaw === 'string' ? empNameRaw.trim() : '';
+      if (!empName || empName.length > 255 || !entry || typeof entry !== 'object' || Array.isArray(entry)) {
+        return null;
+      }
+
+      if (entry.status === 'off') {
+        cleanDay[empName] = { status: 'off' };
+      } else if (entry.status === 'work') {
+        const shift = typeof entry.shift === 'string' && allowedShifts.has(entry.shift) ? entry.shift : 'morning';
+        const hours = Number(entry.hours);
+        if (!Number.isFinite(hours) || hours < 0 || hours > 24) {
+          return null;
+        }
+        const time_from = typeof entry.time_from === 'string' ? entry.time_from.trim() : '';
+        const time_to = typeof entry.time_to === 'string' ? entry.time_to.trim() : '';
+        const time_from_2 = typeof entry.time_from_2 === 'string' ? entry.time_from_2.trim() : '';
+        const time_to_2 = typeof entry.time_to_2 === 'string' ? entry.time_to_2.trim() : '';
+
+        if (
+          !timePattern.test(time_from) ||
+          !timePattern.test(time_to) ||
+          !timePattern.test(time_from_2) ||
+          !timePattern.test(time_to_2)
+        ) {
+          return null;
+        }
+
+        cleanDay[empName] = {
+          status: 'work',
+          shift,
+          hours: Math.round(hours * 100) / 100,
+          time_from,
+          time_to,
+          time_from_2,
+          time_to_2
+        };
+      } else {
+        return null;
+      }
+    }
+
+    if (Object.keys(cleanDay).length > 0) {
+      cleanOverrides[dateKey] = cleanDay;
+    }
+  }
+
+  return cleanOverrides;
+};
+
+app.get('/api/shift-plan/:year/:month', authenticateToken, async (req, res) => {
+  try {
+    const store_id = req.user.storeId;
+    const parsedYear = Number(req.params.year);
+    const parsedMonth = Number(req.params.month);
+
+    if (!Number.isInteger(parsedYear) || parsedYear < 1970 || parsedYear > 2100 || !Number.isInteger(parsedMonth) || parsedMonth < 1 || parsedMonth > 12) {
+      return res.status(400).json({ error: 'Μη έγκυρος μήνας ή έτος.' });
+    }
+
+    const result = await pool.query(
+      `SELECT year, month, monthly_target, include_ika, overrides, updated_at
+       FROM monthly_shift_plans
+       WHERE store_id = $1 AND year = $2 AND month = $3`,
+      [store_id, parsedYear, parsedMonth]
+    );
+
+    if (result.rows.length === 0) {
+      return res.json({
+        year: parsedYear,
+        month: parsedMonth,
+        monthly_target: 0,
+        include_ika: false,
+        overrides: {},
+        updated_at: null
+      });
+    }
+
+    const row = result.rows[0];
+    let parsedOverrides = {};
+    try {
+      parsedOverrides = typeof row.overrides === 'string' ? JSON.parse(row.overrides) : (row.overrides || {});
+    } catch (e) {
+      parsedOverrides = {};
+    }
+
+    res.json({
+      year: row.year,
+      month: row.month,
+      monthly_target: parseFloat(row.monthly_target) || 0,
+      include_ika: Boolean(row.include_ika),
+      overrides: parsedOverrides,
+      updated_at: row.updated_at || null
+    });
+  } catch (error) {
+    console.error('Error fetching shift plan:', error);
+    res.status(500).json({ error: 'Server Error. Αδυναμία ανάκτησης πλάνου βαρδιών.' });
+  }
+});
+
+app.put('/api/shift-plan/:year/:month', authenticateToken, async (req, res) => {
+  try {
+    const store_id = req.user.storeId;
+    const parsedYear = Number(req.params.year);
+    const parsedMonth = Number(req.params.month);
+
+    if (!Number.isInteger(parsedYear) || parsedYear < 1970 || parsedYear > 2100 || !Number.isInteger(parsedMonth) || parsedMonth < 1 || parsedMonth > 12) {
+      return res.status(400).json({ error: 'Μη έγκυρος μήνας ή έτος.' });
+    }
+
+    const { monthly_target, include_ika, overrides } = req.body || {};
+    const parsedTarget = monthly_target !== undefined && monthly_target !== null && monthly_target !== '' ? Number(monthly_target) : 0;
+    if (!Number.isFinite(parsedTarget) || parsedTarget < 0) {
+      return res.status(400).json({ error: 'Μη έγκυρος μηνιαίος στόχος μισθοδοσίας.' });
+    }
+
+    const parsedIncludeIka = Boolean(include_ika);
+    const cleanOverrides = sanitizeShiftPlanOverrides(overrides, parsedYear, parsedMonth);
+    if (cleanOverrides === null) {
+      return res.status(400).json({ error: 'Μη έγκυρη δομή αλλαγών βαρδιών (overrides).' });
+    }
+
+    const query = `
+      INSERT INTO monthly_shift_plans (store_id, year, month, monthly_target, include_ika, overrides, updated_at)
+      VALUES ($1, $2, $3, $4, $5, $6, CURRENT_TIMESTAMP)
+      ON CONFLICT (store_id, year, month) DO UPDATE
+      SET monthly_target = EXCLUDED.monthly_target,
+          include_ika = EXCLUDED.include_ika,
+          overrides = EXCLUDED.overrides,
+          updated_at = CURRENT_TIMESTAMP
+      RETURNING year, month, monthly_target, include_ika, overrides, updated_at
+    `;
+    const result = await pool.query(query, [
+      store_id,
+      parsedYear,
+      parsedMonth,
+      Math.round(parsedTarget * 100) / 100,
+      parsedIncludeIka,
+      JSON.stringify(cleanOverrides)
+    ]);
+
+    const row = result.rows[0];
+    res.json({
+      success: true,
+      message: 'Το πλάνο βαρδιών αποθηκεύτηκε και εφαρμόστηκε στο ημερολόγιο!',
+      plan: {
+        year: row.year,
+        month: row.month,
+        monthly_target: parseFloat(row.monthly_target) || 0,
+        include_ika: Boolean(row.include_ika),
+        overrides: typeof row.overrides === 'string' ? JSON.parse(row.overrides) : (row.overrides || {}),
+        updated_at: row.updated_at || null
+      }
+    });
+  } catch (error) {
+    console.error('Error saving shift plan:', error);
+    res.status(500).json({ error: 'Server Error. Αδυναμία αποθήκευσης πλάνου βαρδιών.' });
+  }
+});
+
 app.post('/api/daily-records', authenticateToken, async (req, res) => {
   try {
     const store_id = req.user.storeId;

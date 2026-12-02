@@ -119,6 +119,20 @@ export const apiSaveEmployeesBulk = async (employees) => {
     });
 };
 
+export const apiFetchShiftPlan = async (year, month) => {
+    return await safeFetch(`/api/shift-plan/${year}/${month}`, {
+        headers: getHeaders()
+    });
+};
+
+export const apiSaveShiftPlan = async (year, month, payload) => {
+    return await safeFetch(`/api/shift-plan/${year}/${month}`, {
+        method: 'PUT',
+        headers: getHeaders(),
+        body: JSON.stringify(payload)
+    });
+};
+
 export const apiFetchDailyRecords = async (month, year) => {
     return await safeFetch(`/api/daily-records/${month}/${year}`, {
         headers: getHeaders()
